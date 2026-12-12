@@ -17,12 +17,16 @@ namespace BullFighting
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
+        public Transform head;
 
         internal Vector3 Position => body.position;
         internal Vector3 Forward => body.rotation * Vector3.forward;
         public Vector3 Velocity => body == null ? Vector3.zero : body.linearVelocity;
         public float Speed => Velocity.magnitude;
         public bool Recoiling => recoilRemaining > 0f;
+        bool brakeHeld;
+        bool launchPending;
+        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Circling && !GameOver;
         public bool Dashing => dashRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         public bool DashStep { get; private set; }
@@ -31,6 +35,8 @@ namespace BullFighting
         MatadorFlight lap;
         Vector3 circleCenter, circleStart;
         float dashRemaining;
+        float dashDuration;
+        float dashDistance;
         Vector3 dashDirection;
         Transform tauntTarget;
         int pendingRage;
@@ -41,7 +47,8 @@ namespace BullFighting
         public bool GameOver => Rage >= tuning.maxRage;
         public float MaxSpeed => Mathf.Lerp(Mathf.Min(tuning.maxSpeed, tuning.maxRageSpeed),
             tuning.maxRageSpeed, Mathf.InverseLerp(tuning.startingRage, tuning.maxRage, Rage));
-        public float DashSpeed => Mathf.Min(MaxSpeed * tuning.dashSpeedMultiplier, tuning.maxRageSpeed);
+        public float NextDashDistance => Mathf.Lerp(tuning.baseDashDistance, tuning.maxDashDistance,
+            Mathf.InverseLerp(tuning.startingRage, tuning.maxDashDistanceRage, Rage));
 
         void AddRage(float amount)
         {
@@ -52,6 +59,8 @@ namespace BullFighting
         public bool Provoked => tauntTarget != null;
         public bool Slowed => !Provoked && Time.fixedTime < slowedUntil;
         public Vector3 AimDirection { get; private set; }
+        public Vector3 HeadDirection => Dashing ? dashDirection :
+            AimDirection != Vector3.zero ? AimDirection : transform.forward;
         Rigidbody body;
         bool focused = true;
 
@@ -68,17 +77,33 @@ namespace BullFighting
 
         void Update()
         {
+            var keyboard = Keyboard.current;
+            brakeHeld = controlsEnabled && focused && keyboard != null &&
+                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             if (GameOver || Provoked) return;
             AimDirection = Vector3.zero;
-            if (Dashing || Circling || !controlsEnabled || !focused) return;
-            var keyboard = Keyboard.current;
-            if (!Recoiling && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            if (Braking)
             {
-                dashDirection = body.rotation * Vector3.forward;
-                dashRemaining = tuning.dashSeconds;
-                AddRage(tuning.ragePerDash);
+                dashRemaining = 0f;
                 return;
             }
+            if (Dashing || Circling || Recoiling || !controlsEnabled || !focused) return;
+            ReadSteering(keyboard);
+            if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            {
+                dashDirection = HeadDirection;
+                AimDirection = Vector3.zero;
+                // Lock distance before the dash adds rage or a hit reduces it.
+                int steps = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / Time.fixedDeltaTime));
+                dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
+                dashDistance = NextDashDistance;
+                launchPending = false;
+                AddRage(tuning.ragePerDash);
+            }
+        }
+
+        void ReadSteering(Keyboard keyboard)
+        {
             if (mode == ControlMode.Mouse)
             {
                 var mouse = Mouse.current;
@@ -86,9 +111,10 @@ namespace BullFighting
                 var cursor = mouse.position.ReadValue();
                 if (panelVisible && panelRect.Contains(new Vector2(cursor.x, Screen.height - cursor.y))) return;
                 var ray = viewCamera.ScreenPointToRay(cursor);
-                if (new Plane(Vector3.up, transform.position).Raycast(ray, out float distance))
+                var origin = head ? head.position : transform.position;
+                if (new Plane(Vector3.up, origin).Raycast(ray, out float distance))
                 {
-                    var delta = ray.GetPoint(distance) - transform.position;
+                    var delta = ray.GetPoint(distance) - origin;
                     delta.y = 0f;
                     // The cursor specifies heading only, never a destination or an arrival brake.
                     if (delta.sqrMagnitude > tuning.mouseDeadZone * tuning.mouseDeadZone) AimDirection = delta.normalized;
@@ -133,12 +159,18 @@ namespace BullFighting
                 if (AimDirection != Vector3.zero) body.MoveRotation(Quaternion.LookRotation(AimDirection));
                 commandedVelocity = Vector3.ClampMagnitude(direction / dt, MaxSpeed);
             }
+            else if (Braking)
+            {
+                body.angularVelocity = Vector3.zero;
+                commandedVelocity = Vector3.MoveTowards(body.linearVelocity, Vector3.zero,
+                    tuning.brakeDeceleration * dt);
+                launchPending = commandedVelocity.sqrMagnitude < 0.0001f;
+            }
             else if (Dashing)
             {
                 body.angularVelocity = Vector3.zero;
-                commandedVelocity = dashDirection * DashSpeed;
-                dashRemaining -= dt;
-                if (dashRemaining < 0.00001f) dashRemaining = 0f;
+                body.MoveRotation(Quaternion.LookRotation(dashDirection));
+                commandedVelocity = dashDirection * StepDash(dt);
             }
             else
             {
@@ -159,8 +191,9 @@ namespace BullFighting
             }
             if (Slowed)
             {
-                float speedLimit = DashStep ? DashSpeed : MaxSpeed;
-                commandedVelocity = Vector3.ClampMagnitude(commandedVelocity, speedLimit * slowedSpeedMultiplier);
+                commandedVelocity = DashStep
+                    ? commandedVelocity * slowedSpeedMultiplier
+                    : Vector3.ClampMagnitude(commandedVelocity, MaxSpeed * slowedSpeedMultiplier);
             }
             body.linearVelocity = commandedVelocity;
         }
@@ -218,6 +251,19 @@ namespace BullFighting
             return velocity;
         }
 
+        float StepDash(float dt)
+        {
+            // Integrate a quadratic ease-out from 80% to 110% of average speed.
+            // Differences preserve the locked distance at any fixed timestep.
+            static float RemainingFraction(float r) => r * (1.1f - 0.1f * r * r);
+
+            float before = RemainingFraction(dashRemaining / dashDuration);
+            dashRemaining -= dt;
+            if (dashRemaining < 0.00001f) dashRemaining = 0f;
+            float after = RemainingFraction(dashRemaining / dashDuration);
+            return dashDistance * (before - after) / dt;
+        }
+
         Vector3 StepDrive(Vector3 forward, float dt)
         {
             Vector3 velocity = body.linearVelocity;
@@ -225,7 +271,12 @@ namespace BullFighting
             float forwardSpeed = Vector3.Dot(velocity, forward) * Mathf.Exp(-tuning.forwardFriction * dt);
             float sideSpeed = Vector3.Dot(velocity, right) * Mathf.Exp(-tuning.lateralFriction * dt);
             // Keep the same acceleration curve relative to the cap despite forward friction.
-            if (controlsEnabled && focused) forwardSpeed += tuning.acceleration * (MaxSpeed / tuning.maxSpeed) * dt;
+            if (controlsEnabled && focused)
+            {
+                forwardSpeed += tuning.acceleration * (MaxSpeed / tuning.maxSpeed) * dt;
+                if (launchPending) forwardSpeed = Mathf.Max(forwardSpeed, tuning.launchSpeed);
+                launchPending = false;
+            }
             return Vector3.ClampMagnitude(forward * forwardSpeed + right * sideSpeed, MaxSpeed);
         }
 
@@ -250,6 +301,7 @@ namespace BullFighting
         public void BeginTaunt(Transform target, int rageGain)
         {
             tauntTarget = target;
+            launchPending = false;
             pendingRage = rageGain;
             dashRemaining = recoilRemaining = 0f;
             DashStep = false;
@@ -287,6 +339,7 @@ namespace BullFighting
         public void ResetBull()
         {
             ClearMatadorEffects();
+            launchPending = true;
             rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             DashStep = false;
             dashRemaining = 0f;

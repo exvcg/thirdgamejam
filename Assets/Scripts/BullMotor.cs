@@ -16,6 +16,8 @@ namespace BullFighting
         Vector3 recoilVelocity;
         float recoilDuration;
         float recoilRemaining;
+        internal bool ShotgunRecoil => shotgunRecoil && Recoiling;
+        bool shotgunRecoil;
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
@@ -68,7 +70,6 @@ namespace BullFighting
         float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
-        float slowedUntil, slowedSpeedMultiplier;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -104,7 +105,6 @@ namespace BullFighting
         internal bool CanCounter => RushingCape &&
             Vector3.ProjectOnPlane(capeOwner - Position, Vector3.up).sqrMagnitude <= 1f;
         internal bool AtDashSpeed => Speed >= NextDashDistance / Mathf.Max(Time.fixedDeltaTime, tuning.dashSeconds);
-        public bool Slowed => !Provoked && Time.fixedTime < slowedUntil;
         public Vector3 AimDirection { get; private set; }
         public Vector3 HeadDirection => AimDirection != Vector3.zero ? AimDirection : transform.forward;
         Rigidbody body;
@@ -216,7 +216,7 @@ namespace BullFighting
             if (displacement.sqrMagnitude > 0.0001f * dt * dt)
                 AddRage(tuning.ragePerMovingSecond * dt);
             lastPosition = body.position;
-            if (RageFull)
+            if (RageFull && !ShotgunRecoil)
             {
                 StepFinalCharge(dt);
                 return;
@@ -284,12 +284,6 @@ namespace BullFighting
                         Vector3.Dot(commandedVelocity, forward));
                     StepSteering(forward, forwardSpeed, dt);
                 }
-            }
-            if (Slowed)
-            {
-                commandedVelocity = DashStep
-                    ? commandedVelocity * slowedSpeedMultiplier
-                    : Vector3.ClampMagnitude(commandedVelocity, MaxSpeed * slowedSpeedMultiplier);
             }
             body.linearVelocity = commandedVelocity;
         }
@@ -510,22 +504,25 @@ namespace BullFighting
 
         void TryStartRecoil(Collision collision)
         {
-            if (RageFull || Celebrating || Recoiling || collision.rigidbody != null) return;
+            if (Celebrating || collision.rigidbody != null) return;
+            if (ShotgunRecoil)
+            {
+                // Keep the remaining impulse when a wall blocks the shot, even at the rump.
+                for (int i = 0; i < collision.contactCount; i++)
+                {
+                    Vector3 normal = Vector3.ProjectOnPlane(collision.GetContact(i).normal, Vector3.up).normalized;
+                    if (Vector3.Dot(recoilVelocity, normal) >= 0f) continue;
+                    recoilVelocity = Vector3.Reflect(recoilVelocity, normal);
+                    break;
+                }
+                return;
+            }
+            if (RageFull || Recoiling) return;
             for (int i = 0; i < collision.contactCount; i++)
             {
                 var contact = collision.GetContact(i);
                 if (contact.thisCollider != HeadCollider) continue;
-                dashRemaining = 0f;
-                float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
-                // StepRecoil samples before decelerating, so travel is speed * (duration + dt) / 2.
-                // Preserve the old 2 s travel at the new 1.5 s default, including capped hits.
-                float dt = Time.fixedDeltaTime;
-                float distanceScale = (2f + dt) / (1.5f + dt);
-                Vector3 toCenter = Track.Center - body.position;
-                toCenter.y = 0f;
-                recoilVelocity = toCenter.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
-                recoilDuration = recoilRemaining = tuning.recoilSeconds;
-                AddRage(tuning.ragePerWallHit);
+                StartRecoil(Track.Center - body.position, tuning.ragePerWallHit);
                 WallHit?.Invoke(contact.point);
                 return;
             }
@@ -556,7 +553,6 @@ namespace BullFighting
         internal void ClearMatadorEffects()
         {
             EndTaunt();
-            slowedUntil = 0f;
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -564,10 +560,24 @@ namespace BullFighting
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 
-        public void ApplyHarpoonSlow(float seconds, float speedMultiplier)
+        internal void ApplyShotgunHit(Vector3 direction, int rageGain)
         {
-            slowedUntil = Time.fixedTime + seconds;
-            slowedSpeedMultiplier = speedMultiplier;
+            StartRecoil(direction, rageGain, fromShotgun: true);
+        }
+
+        void StartRecoil(Vector3 direction, float rageGain, bool fromShotgun = false)
+        {
+            dashRemaining = 0f;
+            shotgunRecoil = fromShotgun;
+            float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
+            if (fromShotgun) speed = Mathf.Max(speed, tuning.launchSpeed);
+            // Preserve the old 2 s travel at the 1.5 s default, including the first full-speed step.
+            float dt = Time.fixedDeltaTime;
+            float distanceScale = (2f + dt) / (1.5f + dt);
+            direction.y = 0f;
+            recoilVelocity = direction.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
+            recoilDuration = recoilRemaining = tuning.recoilSeconds;
+            AddRage(rageGain);
         }
 
         public void ResetBull(Vector3? startPosition = null)

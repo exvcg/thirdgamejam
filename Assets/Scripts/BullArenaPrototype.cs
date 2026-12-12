@@ -7,7 +7,7 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         static readonly string[] CelebrationLabels = { "Buck in place", "Return to center" };
-        static readonly string[] MatadorLabels = { "Basic", "Harpoon", "Rear", "Counter" };
+        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Rear", "Counter" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
         const float PracticeRadius = 25f;
@@ -193,25 +193,14 @@ namespace BullFighting
                 matadorColors = new[]
                 {
                     red,
-                    Material("Harpoon amber", new Color(1f, 0.61f, 0.12f)),
+                    Material("Shotgun amber", new Color(1f, 0.61f, 0.12f)),
                     Material("Rear teal", new Color(0.12f, 0.73f, 0.67f)),
                     Material("Counter violet", new Color(0.62f, 0.24f, 0.95f))
                 };
                 matadorBody = matadorModel.Root.Find("Jacket").GetComponent<Renderer>();
-                var projectile = new GameObject("Matador harpoon").AddComponent<MatadorHarpoon>();
-                projectile.transform.SetParent(transform, false);
-                var shaft = Shape("Harpoon", PrimitiveType.Capsule, projectile.transform, new Vector3(0f, 0f, -0.5f),
-                    new Vector3(0.16f, 0.65f, 0.16f), matadorColors[1]);
-                shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                var aim = new GameObject("Harpoon aim").AddComponent<LineRenderer>();
-                aim.transform.SetParent(transform, false);
-                aim.sharedMaterial = matadorColors[1];
-                aim.widthMultiplier = 0.08f;
-                aim.positionCount = 2;
-
                 matador = enemy.AddComponent<MatadorEnemy>();
                 if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
-                matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel, radii, activeHitTuning, projectile, aim);
+                matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel, radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]));
                 matador.Hit += OnMatadorHit;
                 matador.Dodged += Cheer;
                 matador.DashDodged += OnDashDodged;
@@ -461,7 +450,7 @@ namespace BullFighting
                 else if (keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Basic);
                 else if (keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame)
-                    StartTest(MatadorEnemy.Variant.Harpoon);
+                    StartTest(MatadorEnemy.Variant.Shotgun);
                 else if (keyboard.digit3Key.wasPressedThisFrame || keyboard.numpad3Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Rear);
                 else if (keyboard.digit4Key.wasPressedThisFrame || keyboard.numpad4Key.wasPressedThisFrame)
@@ -599,7 +588,7 @@ namespace BullFighting
                 FinishEntrance();
                 FollowBull(true);
             }
-            if (motor.RageFull && !chargeStarted.HasValue) BeginFinalCharge();
+            if (motor.RageFull && !motor.ShotgunRecoil && !chargeStarted.HasValue) BeginFinalCharge();
             if (motor.DefeatContact)
             {
                 PauseTime();
@@ -888,6 +877,15 @@ namespace BullFighting
             int height = cellHeight + 2 * border;
             float x = Mathf.Round(head.x - width * 0.5f);
             float y = Mathf.Round(Screen.height - head.y) - height - 10;
+            if (matador.AimingShotgun)
+            {
+                float center = Mathf.Round(head.x);
+                float top = Mathf.Max(2f, y - 43f);
+                Fill(new Rect(center - 7, top, 14, 25), Color.black);
+                Fill(new Rect(center - 7, top + 26, 14, 13), Color.black);
+                Fill(new Rect(center - 5, top + 2, 10, 21), Color.yellow);
+                Fill(new Rect(center - 5, top + 28, 10, 9), Color.yellow);
+            }
             Fill(new Rect(x, y, width, height), Color.black);
             for (int i = 0; i < matador.MaxHealth; i++)
             {
@@ -938,7 +936,6 @@ namespace BullFighting
             }
             string bullStatus = motor.Provoked ? "   |   TAUNT" :
                 motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "";
-            if (motor.Slowed) bullStatus += "   |   SLOWED";
             string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard
                 ? (motor.ShoulderView ? "A/D or Left/Right" : "WASD / arrows") : "Cursor";
             string panelContents = DummyActive ? "tuning" : "matador / tuning";
@@ -950,7 +947,7 @@ namespace BullFighting
 
         void DrawPanel(int id)
         {
-            GUILayout.Label("0: Shoulder   1: Basic   2: Harpoon   3: Rear   4: Counter");
+            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Rear   4: Counter");
             if (!DummyActive)
             {
                 GUILayout.Label("Matador");

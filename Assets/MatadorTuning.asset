@@ -24,11 +24,11 @@ MonoBehaviour:
   counterSmallStepsBeforeLargeStep: 4
   largeStepMultiplier: 5
   hopHeight: 0.35
-  harpoonInterval: 4
-  harpoonMinimumDistance: 6
-  harpoonWindup: 0.45
-  harpoonSpeed: 18
-  harpoonSlowSeconds: 1.25
-  harpoonSpeedMultiplier: 0.55
+  shotgunInterval: 4
+  shotgunMinimumDistance: 6
+  shotgunWindup: 1.5
+  shotgunRange: 32
+  shotgunAngle: 40
+  ragePerShotgunHit: 30
   rearAppearInterval: 5
   rearAppearDistance: 6

@@ -6,7 +6,7 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
-        public enum Variant { Basic, Harpoon, Rear, Counter }
+        public enum Variant { Basic, Shotgun, Rear, Counter }
         bool IsCounter => Kind == Variant.Counter;
         bool offeringCape;
         bool clearingCape;
@@ -33,33 +33,31 @@ namespace BullFighting
         CapsuleCollider hitbox;
         MatadorModel model;
         MatadorDashStreaks streaks;
-        MatadorHarpoon harpoon;
-        LineRenderer aimLine;
+        MatadorShotgun shotgun;
+        internal bool AimingShotgun { get; private set; }
         Vector2 arenaRadii, standardRadii;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
-        float nextSpecial, throwAt;
+        float nextSpecial;
+        double fireAt;
         float patternReadyAt;
-        Vector3 harpoonOrigin, harpoonDirection;
-        bool aimingHarpoon;
-        bool harpoonInFlight;
+        Vector3 shotDirection;
         int hopsInPattern;
         public int Health { get; private set; }
         public int MaxHealth { get; private set; }
-        public Vector3 HeadPosition => transform.position + Vector3.up * BodyHeight;
+        public Vector3 HeadPosition => model.Root.TransformPoint(Vector3.up * BodyHeight);
 
         public Variant Kind { get; private set; }
         float HopDuration => settings.hopInterval * 0.7f;
 
         internal void Initialize(MatadorTuning tuning, BullMotor player, MatadorModel visual, Vector2 radii, BullHitTuning hit,
-            MatadorHarpoon projectile, LineRenderer harpoonAim)
+            MatadorShotgun weapon)
         {
             settings = tuning;
             hitSettings = hit;
             bull = player;
             model = visual;
-            harpoon = projectile;
-            aimLine = harpoonAim;
+            shotgun = weapon;
             standardRadii = arenaRadii = radii;
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
@@ -79,7 +77,6 @@ namespace BullFighting
             flipping = false;
             streaks.Stop();
             StopAiming();
-            harpoon.gameObject.SetActive(false);
             gameObject.SetActive(false);
         }
 
@@ -88,7 +85,7 @@ namespace BullFighting
             arenaRadii = largeRadius > 0f ? Vector2.one * largeRadius : standardRadii;
             Vector3 position = spawn;
             if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
-            if (variant == Variant.Harpoon)
+            if (variant == Variant.Shotgun)
             {
                 float side = bull.Position.x < transform.parent.position.x ? 1f : -1f;
                 position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight, 0f);
@@ -111,10 +108,10 @@ namespace BullFighting
 
         internal void BeginFight()
         {
-            harpoonInFlight = false;
+            StopAiming();
             patternReadyAt = Time.fixedTime;
             nextTaunt = Time.fixedTime + settings.tauntInterval;
-            nextSpecial = Time.fixedTime + (Kind == Variant.Harpoon ? settings.harpoonInterval : settings.rearAppearInterval);
+            nextSpecial = Time.fixedTime + (Kind == Variant.Shotgun ? settings.shotgunInterval : settings.rearAppearInterval);
             StartHopping(body.position);
         }
 
@@ -124,7 +121,6 @@ namespace BullFighting
             if (!gameObject.activeSelf || Health == 0) TrySpawn(Variant.Basic);
             streaks.Stop();
             StopAiming();
-            harpoon.gameObject.SetActive(false);
             // Finish an existing dodge before enabling body contact again.
             if (!flipping)
             {
@@ -157,16 +153,9 @@ namespace BullFighting
 
         void FixedUpdate()
         {
-            if (harpoonInFlight && !harpoon.gameObject.activeSelf)
-            {
-                harpoonInFlight = false;
-                patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
-            }
-
             if (flipping)
             {
-                bool sideways = flipAxis.z != 0f;
-                float t = sideways ? MoveInArc(0.45f, 1.35f) : MoveInArc(0.65f, 2.8f);
+                float t = MoveInArc(0.45f, 1.35f);
                 float spin = Mathf.SmoothStep(0f, 360f, t);
                 body.MoveRotation(flipFacing * Quaternion.AngleAxis(spin, flipAxis));
                 if (t >= 1f)
@@ -176,6 +165,8 @@ namespace BullFighting
                 }
                 return;
             }
+            // Keep the firing direction fixed until the recoil animation finishes.
+            if (shotgun.Firing) return;
             if (bull.RageFull)
             {
                 FaceBull();
@@ -210,7 +201,7 @@ namespace BullFighting
             }
             if (clearingCape && Vector3.ProjectOnPlane(bull.Position - body.position, Vector3.up).sqrMagnitude > 4f)
                 clearingCape = false;
-            if (!clearingCape && !bull.Dashing && (!IsCounter || !bull.AtDashSpeed) && TrySideFlip()) return;
+            if (!AimingShotgun && !clearingCape && !bull.Dashing && (!IsCounter || !bull.AtDashSpeed) && TrySideFlip()) return;
             if (bull.Provoked)
             {
                 if (Time.fixedTime >= tauntEnds)
@@ -221,14 +212,17 @@ namespace BullFighting
                 else FaceBull();
                 return;
             }
-            if (aimingHarpoon)
+            if (AimingShotgun)
             {
-                if (Time.fixedTime >= throwAt)
+                if (Time.fixedTimeAsDouble + 0.000001 >= fireAt)
                 {
-                    StopAiming();
-                    harpoon.Launch(settings, harpoonOrigin, harpoonDirection, 2f * arenaRadii.magnitude);
-                    harpoonInFlight = true;
-                    nextSpecial = Time.fixedTime + settings.harpoonInterval;
+                    AimingShotgun = false;
+                    shotgun.Fire(model.Root);
+                    Vector3 offset = Vector3.ProjectOnPlane(bull.Position - body.position, Vector3.up);
+                    if (MatadorShotgun.Contains(offset, shotDirection, settings.shotgunRange, settings.shotgunAngle))
+                        bull.ApplyShotgunHit(offset.normalized, settings.ragePerShotgunHit);
+                    nextSpecial = Time.fixedTime + settings.shotgunInterval;
+                    patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
                     nextHop = Time.fixedTime + settings.hopInterval;
                 }
                 return;
@@ -241,7 +235,7 @@ namespace BullFighting
                 return;
             }
 
-            if (harpoonInFlight || (!capeDue && Time.fixedTime < patternReadyAt))
+            if (!capeDue && Time.fixedTime < patternReadyAt)
             {
                 Hop();
                 return;
@@ -321,29 +315,25 @@ namespace BullFighting
 
         void StopAiming()
         {
-            aimingHarpoon = false;
-            aimLine.enabled = false;
+            AimingShotgun = false;
+            shotgun.Hide();
         }
 
         bool TryStartSpecial()
         {
-            if (Kind == Variant.Harpoon && !harpoon.gameObject.activeSelf)
+            if (Kind == Variant.Shotgun)
             {
-                // Aim during the windup so the player can move out of the line.
-                Vector3 target = bull.Position;
-                Vector3 origin = new Vector3(to.x, target.y, to.z);
-                Vector3 offset = target - origin;
-                if (offset.sqrMagnitude < settings.harpoonMinimumDistance * settings.harpoonMinimumDistance) return false;
+                Vector3 offset = Vector3.ProjectOnPlane(bull.Position - to, Vector3.up);
+                if (offset.sqrMagnitude < settings.shotgunMinimumDistance * settings.shotgunMinimumDistance ||
+                    !MatadorShotgun.Contains(offset, body.rotation * Vector3.back, settings.shotgunRange, settings.shotgunAngle))
+                    return false;
 
-                harpoonDirection = offset.normalized;
-                harpoonOrigin = origin;
-                aimLine.SetPosition(0, origin);
-                aimLine.SetPosition(1, target);
-                aimLine.enabled = true;
-                body.MovePosition(to);
-                FaceBull(to);
-                throwAt = Time.fixedTime + settings.harpoonWindup;
-                aimingHarpoon = true;
+                // The model faces local -Z. Lock both the pose and the cone at the warning.
+                body.position = to;
+                shotDirection = body.rotation * Vector3.back;
+                shotgun.Aim(settings.shotgunRange, settings.shotgunAngle);
+                fireAt = Time.fixedTimeAsDouble + settings.shotgunWindup;
+                AimingShotgun = true;
                 return true;
             }
 
@@ -437,13 +427,6 @@ namespace BullFighting
             return true;
         }
 
-        void FlipOverBull()
-        {
-            BeginFlip(bull.DashDirection, -bull.DashDirection * 4f, Vector3.left);
-            EndTaunt(settings.ragePerTaunt);
-            DashDodged?.Invoke();
-        }
-
         void BeginFlip(Vector3 forward, Vector3 displacement, Vector3 axis)
         {
             flipping = true;
@@ -472,6 +455,13 @@ namespace BullFighting
 
         void Hop()
         {
+            if (Kind == Variant.Shotgun && Time.fixedTime >= patternReadyAt)
+            {
+                Vector3 away = Vector3.ProjectOnPlane(body.position - bull.Position, Vector3.up);
+                if (away.sqrMagnitude > 0.001f)
+                    body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(away),
+                        360f * Time.fixedDeltaTime));
+            }
             if (Time.fixedTime >= nextHop)
             {
                 from = to;
@@ -495,7 +485,11 @@ namespace BullFighting
             MoveInArc(settings.hopInterval * 0.7f, settings.hopHeight);
         }
 
-        void LateUpdate() => streaks?.Tick(Time.deltaTime);
+        void LateUpdate()
+        {
+            streaks?.Tick(Time.deltaTime);
+            shotgun?.Tick();
+        }
 
         float MoveInArc(float duration, float height)
         {
@@ -520,11 +514,7 @@ namespace BullFighting
                 return;
             }
             if (!bull.DashStep) return;
-            if (bull.Provoked)
-            {
-                FlipOverBull();
-                return;
-            }
+            if (bull.Provoked) EndTaunt();
             TakeHit(bull.DashDirection);
         }
 
@@ -533,7 +523,6 @@ namespace BullFighting
             streaks.Stop();
             StopAiming();
             Health--;
-            if (Health == 0) harpoon.gameObject.SetActive(false);
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
             flight = new MatadorFlight(hitSettings, body.position, center, direction, arenaRadii,

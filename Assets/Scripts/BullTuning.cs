@@ -23,6 +23,9 @@ namespace BullFighting
         [Min(0)] public float ragePerMovingSecond = 1f;
         [Min(0)] public float ragePerDash = 10f;
         [Min(0)] public float rageReductionPerHit = 50f;
+        [Min(1)] public float stage2Rage = 150f;
+        [Min(1)] public float stage3Rage = 200f;
+        [Min(1)] public float stage2Speed = 22f;
         [Min(1)] public float maxRageSpeed = 30f;
 
         [Header("Steering")]

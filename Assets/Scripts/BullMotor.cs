@@ -45,8 +45,13 @@ namespace BullFighting
         double rage;
         public float Rage => (float)rage;
         public bool GameOver => Rage >= tuning.maxRage;
-        public float MaxSpeed => Mathf.Lerp(Mathf.Min(tuning.maxSpeed, tuning.maxRageSpeed),
-            tuning.maxRageSpeed, Mathf.InverseLerp(tuning.startingRage, tuning.maxRage, Rage));
+        public int RageStage => Rage >= tuning.stage3Rage ? 3 : Rage >= tuning.stage2Rage ? 2 : 1;
+        public float MaxSpeed => RageStage switch
+        {
+            3 => tuning.maxRageSpeed,
+            2 => Mathf.Min(tuning.maxRageSpeed, Mathf.Max(tuning.maxSpeed, tuning.stage2Speed)),
+            _ => Mathf.Min(tuning.maxSpeed, tuning.maxRageSpeed)
+        };
         public float NextDashDistance => Mathf.Lerp(tuning.baseDashDistance, tuning.maxDashDistance,
             Mathf.InverseLerp(tuning.startingRage, tuning.maxDashDistanceRage, Rage));
 

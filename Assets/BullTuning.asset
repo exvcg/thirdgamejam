@@ -27,6 +27,9 @@ MonoBehaviour:
   ragePerMovingSecond: 1
   ragePerDash: 10
   rageReductionPerHit: 50
+  stage2Rage: 150
+  stage3Rage: 200
+  stage2Speed: 22
   maxRageSpeed: 30
   turnAcceleration: 13
   angularFriction: 3

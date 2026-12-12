@@ -21,7 +21,7 @@
 
 오른쪽 RAGE 게이지는 100/300에서 시작합니다. 실제 이동 중에는 초당 1씩 오르고 대시를 시작하면 10이 추가됩니다. 대시, 반동, 도발 중 주행, 회전 연출 중의 이동 시간도 포함합니다. 대시로 도발 중이 아닌 투우사나 연습용 더미를 맞히면 명중당 분노가 50 감소하며 0 아래로 내려가지 않습니다. 감소량은 BullTuning의 Rage Reduction Per Hit에서 조절합니다. 분노가 가득 차면 게임이 멈추며 R로 다시 시작합니다.
 
-`Assets/BullTuning.asset`의 Rage 항목에서 Starting Rage, Max Rage, Rage Per Moving Second, Rage Per Dash, Max Rage Speed를 조절합니다. 분노가 100에서 300까지 오르면 주행 최고속도는 13에서 30 m/s까지 선형으로 증가하고 가속도도 같은 비율로 증가합니다.
+`Assets/BullTuning.asset`에서 Stage 2 Rage와 Stage 3 Rage로 단계 경계를 조절합니다. 주행 최고속도는 1단계(150 미만, 노랑)에서 Max Speed 13, 2단계(150 이상 200 미만, 주황)에서 Stage 2 Speed 22, 3단계(200 이상, 빨강)에서 Max Rage Speed 30 m/s입니다. 기본 시작 분노가 100이므로 1단계에서 출발합니다. 명중으로 분노가 경계 아래로 떨어지면 단계와 속도 상한이 즉시 내려갑니다. 가속도는 단계별 최고속도에 비례합니다.
 
 Space 돌진 중에는 카메라가 줌인해 화면에 보이는 높이가 평소의 88%가 됩니다. 투우사나 벽에 부딪히면 즉시 기본 시야로 돌아오고, 충돌 없이 돌진이 끝나면 부드럽게 복귀합니다. `Assets/BullCameraTuning.asset`의 Dash Zoom Multiplier를 1로 두면 줌인이 꺼집니다. Dash Zoom Seconds는 줌인과 충돌 없는 복귀에 걸리는 시간입니다.
 

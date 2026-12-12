@@ -546,9 +546,14 @@ namespace BullFighting
             float height = Mathf.Min(340f, Screen.height * 0.48f);
             float x = Screen.width - 60f;
             float y = (Screen.height - height) * 0.5f;
-            var accent = Color.Lerp(new Color(1f, 0.69f, 0.12f), new Color(1f, 0.12f, 0.08f), fraction);
+            var accent = motor.RageStage switch
+            {
+                3 => new Color32(245, 45, 36, 255),
+                2 => new Color32(255, 133, 15, 255),
+                _ => new Color32(255, 226, 46, 255)
+            };
             Fill(new Rect(x - 44, y - 30, 88, height + 60), new Color(0.07f, 0.04f, 0.04f, 0.9f));
-            GUI.Label(new Rect(x - 44, y - 27, 88, 24), "RAGE", rageLabel);
+            GUI.Label(new Rect(x - 44, y - 27, 88, 24), $"RAGE {motor.RageStage}", rageLabel);
             Fill(new Rect(x - 12, y, 24, height), new Color(0.31f, 0.19f, 0.18f));
             // Keep the live value visible while the lost portion drains during hit stop.
             const float drainSeconds = 0.55f;
@@ -562,6 +567,15 @@ namespace BullFighting
             Fill(new Rect(x - 12, y + height * (1 - fraction), 24, height * fraction), accent);
             for (int i = 1; i < 10; i++)
                 Fill(new Rect(x - 12, y + height * i / 10, 24, 1), new Color(0, 0, 0, 0.48f));
+            DrawThreshold(motor.tuning.stage2Rage);
+            DrawThreshold(motor.tuning.stage3Rage);
+
+            void DrawThreshold(float threshold)
+            {
+                if (threshold <= 0 || threshold >= capacity) return;
+                float lineY = y + height * (1f - threshold / capacity);
+                Fill(new Rect(x - 18, lineY - 1, 36, 2), Color.white);
+            }
             GUI.Label(new Rect(x - 44, y + height + 3, 88, 24),
                 $"{Mathf.FloorToInt(Mathf.Min(motor.Rage, capacity))} / {capacity:0.##}", rageLabel);
         }

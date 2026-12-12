@@ -21,8 +21,12 @@ namespace BullFighting
         BullHoofDust dust;
         readonly List<Transform> legs = new List<Transform>();
         float walkPhase;
-        Transform neck;
-        [SerializeField, Range(0f, 40f)] float maxNeckYaw = 22f;
+        float walkWeight;
+        Transform torso, hindquarters;
+        Mesh headMesh;
+        Vector3 previousPosition;
+        float previousYaw, rearOffset;
+        float brakePose;
         BullDashWind dashWind;
         Vector2 scroll;
         Camera arenaCamera;
@@ -97,34 +101,40 @@ namespace BullFighting
             bull.transform.position = new Vector3(-6f, 0.7f, 0f);
             var collider = bull.AddComponent<SphereCollider>();
             collider.radius = 0.85f;
-            var bullBody = bull.AddComponent<Rigidbody>();
+            bull.AddComponent<Rigidbody>();
             motor = bull.AddComponent<BullMotor>();
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
             motor.tuning = runtimeTuning;
             motor.viewCamera = arenaCamera;
             dust = new BullHoofDust(motor);
             dashWind = new BullDashWind(bull.transform);
-            Shape("Body", PrimitiveType.Sphere, bull.transform, Vector3.zero, new Vector3(1.35f, 1.15f, 2.1f), dark);
-            neck = new GameObject("Neck").transform;
-            neck.SetParent(bull.transform, false);
-            neck.localPosition = new Vector3(0f, 0.12f, 0.55f);
-            var head = Shape("Head", PrimitiveType.Sphere, neck, Vector3.forward * 0.45f, new Vector3(1.1f, 0.9f, 0.95f), dark);
-            // Keep the physics pivot at the neutral head position as the neck turns.
-            bullBody.centerOfMass = Vector3.ProjectOnPlane(neck.localPosition + head.transform.localPosition, Vector3.up);
+            var front = new GameObject("Forequarters").transform;
+            front.SetParent(bull.transform, false);
+            hindquarters = new GameObject("Hindquarters").transform;
+            hindquarters.SetParent(bull.transform, false);
+            torso = new GameObject("Chest").transform;
+            torso.SetParent(front, false);
+            // Keep the rear slightly inside the chest so turns don't expose a gap.
+            Shape("Shoulders", PrimitiveType.Cube, torso, new Vector3(0f, 0.1f, 0.56f), new Vector3(1.2f, 0.86f, 0.91f), dark);
+            Shape("Rump", PrimitiveType.Cube, hindquarters, new Vector3(0f, 0.02f, -0.375f), new Vector3(0.79f, 0.64f, 1.35f), dark);
+            var gold = Material("Heading", new Color(1f, 0.72f, 0.2f));
+            motor.head = CreateHead(torso, dark, gold);
             for (int side = -1; side <= 1; side += 2)
             {
-                var horn = Shape("Horn", PrimitiveType.Capsule, neck, new Vector3(side * 0.66f, 0.28f, 0.63f), new Vector3(0.18f, 0.44f, 0.18f), ivory);
+                var horn = Shape("Horn", PrimitiveType.Capsule, motor.head, new Vector3(side * 0.42f, -0.12f, 0.04f), new Vector3(0.16f, 0.36f, 0.16f), ivory);
                 horn.transform.localRotation = Quaternion.Euler(35f, 0f, side * -32f);
                 for (int leg = -1; leg <= 1; leg += 2)
                 {
-                    var foot = Shape("Leg", PrimitiveType.Cube, bull.transform, new Vector3(side * 0.43f, -0.43f, leg * 0.65f), new Vector3(0.28f, 0.65f, 0.3f), dark);
+                    float stance = leg > 0 ? 0.43f : 0.26f;
+                    var foot = Shape("Leg", PrimitiveType.Cube, leg > 0 ? front : hindquarters, new Vector3(side * stance, -0.43f, leg * 0.65f), new Vector3(0.28f, 0.65f, 0.3f), dark);
                     dust.RegisterFoot(foot.transform, side, leg);
                     legs.Add(foot.transform);
                 }
             }
-            var tail = Shape("Tail", PrimitiveType.Capsule, bull.transform, new Vector3(0f, 0.05f, -1.3f), new Vector3(0.12f, 0.4f, 0.12f), dark);
+            var tail = Shape("Tail", PrimitiveType.Capsule, hindquarters, new Vector3(0f, 0.05f, -1.3f), new Vector3(0.12f, 0.4f, 0.12f), dark);
             tail.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
             motor.ResetBull();
+            ResetRearHeading();
             FollowBull(true);
 
             if (matadorMode == MatadorMode.AI)
@@ -167,7 +177,7 @@ namespace BullFighting
 
             heading = new GameObject("Desired heading").AddComponent<LineRenderer>();
             heading.transform.SetParent(transform);
-            heading.sharedMaterial = Material("Heading", new Color(1f, 0.72f, 0.2f));
+            heading.sharedMaterial = gold;
             heading.positionCount = 2;
             heading.startWidth = 0.07f;
             heading.endWidth = 0.025f;
@@ -306,8 +316,10 @@ namespace BullFighting
         {
             ClearHit();
             if (practiceDummy) practiceDummy.ResetDummy();
+            brakePose = 0f;
+            walkPhase = walkWeight = 0f;
             motor.ResetBull();
-            neck.localRotation = Quaternion.identity;
+            ResetRearHeading();
             if (matador) matador.ResetEnemy();
             dust.Clear();
             FollowBull(true);
@@ -328,41 +340,78 @@ namespace BullFighting
                 foreach (var spectator in spectators) cheering |= spectator.Tick(Time.deltaTime);
             }
             FollowBull(false);
-            AnimateNeck();
+            UpdateRearHeading();
             AnimateWalk();
-            dust.Tick(Time.deltaTime);
             dashWind.Tick(motor.Dashing, Time.deltaTime);
+            // Limit only the model. Steering and the guide keep the full input angle.
+            const float maxHeadYaw = 60f;
+            float yaw = Vector3.SignedAngle(motor.transform.forward, motor.HeadDirection, Vector3.up);
+            motor.head.rotation = Quaternion.AngleAxis(Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw), Vector3.up)
+                * motor.transform.rotation;
             heading.enabled = motor.AimDirection.sqrMagnitude > 0f;
-            var origin = motor.transform.position + Vector3.up * 0.8f;
+            var origin = motor.head.position + Vector3.up * 0.02f + motor.head.forward * 0.5f;
             heading.SetPosition(0, origin);
-            heading.SetPosition(1, origin + motor.AimDirection * 3f);
+            heading.SetPosition(1, origin + motor.AimDirection * 1.5f);
         }
 
-        void AnimateNeck()
+        void ResetRearHeading()
         {
-            float yaw = 0f;
-            if (!motor.Dashing && !motor.Circling && motor.AimDirection != Vector3.zero)
-            {
-                float angle = Vector3.SignedAngle(motor.transform.forward, motor.AimDirection, Vector3.up);
-                yaw = Mathf.Clamp(angle, -maxNeckYaw, maxNeckYaw);
-            }
-            neck.localRotation = Quaternion.Slerp(neck.localRotation, Quaternion.Euler(0f, yaw, 0f),
-                1f - Mathf.Exp(-14f * Time.deltaTime));
+            rearOffset = 0f;
+            hindquarters.localRotation = Quaternion.identity;
+            previousPosition = motor.transform.position;
+            previousYaw = motor.transform.eulerAngles.y;
+        }
+
+        void UpdateRearHeading()
+        {
+            // The front follows the collider. The rear catches up as the bull advances.
+            var front = motor.transform;
+            float yaw = front.eulerAngles.y;
+            float turn = Mathf.DeltaAngle(previousYaw, yaw);
+            float advance = Mathf.Max(0f, Vector3.Dot(front.position - previousPosition, front.forward));
+            previousPosition = front.position;
+            previousYaw = yaw;
+
+            // Integrate a uniform change of heading over this frame's travel.
+            float travel = advance / Mathf.Max(0.01f, runtimeTuning.rearFollowDistance);
+            float decay = Mathf.Exp(-travel);
+            float turnWeight = travel > 0.001f ? (1f - decay) / travel : 1f;
+            float limit = runtimeTuning.maxBodyBend;
+            rearOffset = Mathf.Clamp(rearOffset * decay - turn * turnWeight, -limit, limit);
+            hindquarters.localRotation = Quaternion.Euler(0f, rearOffset, 0f);
         }
 
         void AnimateWalk()
         {
-            if (!motor.Circling && walkPhase == 0f) return;
-            walkPhase = motor.Circling ? walkPhase + motor.Speed * Time.deltaTime * 4f : 0f;
+            float brace = motor.Braking ? Mathf.Clamp01(motor.Speed / 5f) : 0f;
+            brakePose = Mathf.MoveTowards(brakePose, brace, Time.deltaTime * (brace > brakePose ? 14f : 4f));
+            torso.localRotation = Quaternion.Euler(10f * brakePose, 0f, 0f);
+            torso.localPosition = new Vector3(0f, -0.065f, 0.08f) * brakePose;
+            float speed = motor.Braking || motor.Recoiling ? 0f : motor.Speed;
+            float run = Mathf.InverseLerp(0f, 13f, speed);
+            float target = Mathf.InverseLerp(0.15f, 1.2f, speed);
+            walkWeight = Mathf.MoveTowards(walkWeight, target, Time.deltaTime * 10f);
+
+            // Each half-cycle starts with one diagonal pair touching down.
+            int previousPair = (int)walkPhase;
+            float cadence = Mathf.Min(4.5f, speed / Mathf.Lerp(1.3f, 2.2f, run));
+            walkPhase = walkWeight == 0f ? 0f : Mathf.Repeat(walkPhase + 2f * cadence * Time.deltaTime, 2f);
+            float swing = Mathf.Cos(walkPhase * Mathf.PI) * walkWeight;
+            float lift = -Mathf.Sin(walkPhase * Mathf.PI) * walkWeight;
             for (int i = 0; i < legs.Count; i++)
             {
-                float stride = Mathf.Sin(walkPhase) * (i == 0 || i == 3 ? 1f : -1f);
+                float sign = i == 0 || i == 3 ? 1f : -1f;
+                float stride = swing * sign;
                 var leg = legs[i];
                 var position = leg.localPosition;
-                position.y = -0.43f + 0.1f * Mathf.Max(0f, stride);
+                position.z = (i % 2 == 0 ? -0.65f : 0.65f) + stride * Mathf.Lerp(0.12f, 0.19f, run);
+                position.y = -0.43f + Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run);
                 leg.localPosition = position;
-                leg.localRotation = Quaternion.Euler(24f * stride, 0f, 0f);
+                float braceAngle = position.z > 0f ? -26f : 12f;
+                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose, 0f, 0f);
             }
+            int pair = (int)walkPhase;
+            dust.Tick(Time.deltaTime, pair != previousPair && speed > 0f ? pair : -1);
         }
 
         GUIStyle rageLabel, gameOverLabel;
@@ -452,8 +501,9 @@ namespace BullFighting
             DrawMatadorHealth();
             DrawRage();
             string opponent = matador ? $"Matador HP {matador.Health}" : "Practice Dummy";
+            string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard ? "WASD / arrows" : "Cursor";
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   Cursor / WASD / arrows: steer   |   Space: dash   |   R: reset");
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   {steeringKeys}: steer   |   Space: dash   |   Shift: brake   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
@@ -463,19 +513,22 @@ namespace BullFighting
             var settings = motor.tuning;
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Select one input. Both use the same motor.");
-            bool wasMouse = motor.mode == BullMotor.ControlMode.Mouse;
-            bool mouse = GUILayout.Toggle(wasMouse, "Mouse control");
-            if (mouse != wasMouse) motor.mode = mouse ? BullMotor.ControlMode.Mouse : BullMotor.ControlMode.Keyboard;
-            bool wasKeyboard = motor.mode == BullMotor.ControlMode.Keyboard;
-            bool keyboard = GUILayout.Toggle(wasKeyboard, "Keyboard control");
-            if (keyboard != wasKeyboard) motor.mode = keyboard ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
+            int selection = GUILayout.Toolbar(motor.mode == BullMotor.ControlMode.Keyboard ? 0 : 1,
+                new[] { "Keyboard (default)", "Mouse" });
+            motor.mode = selection == 0 ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
             motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Auto-charge + steering (OFF = coast)");
-            GUILayout.Label($"Mouse: move cursor to steer.\nKeyboard: steer with WASD / arrows.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
+            GUILayout.Label($"Keyboard: steer with WASD / arrows.\nMouse: move cursor to steer.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
+            Slider("Launch speed (m/s)", ref settings.launchSpeed, 0f, 13f);
             Slider("Acceleration", ref settings.acceleration, 5f, 40f);
+            Slider("Brake deceleration (m/s짼)", ref settings.brakeDeceleration, 10f, 80f);
             Slider("Base maximum speed", ref settings.maxSpeed, 4f, 22f);
-            Slider("Dash speed multiplier", ref settings.dashSpeedMultiplier, 0.5f, 5f);
-            GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Dash: {motor.DashSpeed:0.##} m/s");
+            Slider("Base dash distance (m)", ref settings.baseDashDistance, 1f, 15f);
+            Slider("Max dash distance (m)", ref settings.maxDashDistance, settings.baseDashDistance, 30f);
+            GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Next dash: {motor.NextDashDistance:0.##} m");
             Slider("Turn acceleration", ref settings.turnAcceleration, 2f, 30f);
+            Slider("Minimum turn radius (m)", ref settings.minTurnRadius, 0.5f, 6f);
+            Slider("Rear follow distance (m)", ref settings.rearFollowDistance, 0.1f, 1.5f);
+            Slider("Max body bend (deg)", ref settings.maxBodyBend, 0f, 35f);
             Slider("Angular friction", ref settings.angularFriction, 0.5f, 10f);
             Slider("Forward friction", ref settings.forwardFriction, 0.1f, 4f);
             Slider("Lateral grip", ref settings.lateralFriction, 0.2f, 12f);
@@ -596,6 +649,42 @@ namespace BullFighting
             return material;
         }
 
+        Transform CreateHead(Transform parent, Material material, Material marking)
+        {
+            // Pivot on the top face so the cursor plane matches the visible triangle.
+            var head = new GameObject("Head", typeof(MeshFilter), typeof(MeshRenderer));
+            head.transform.SetParent(parent, false);
+            head.transform.localPosition = new Vector3(0f, 0.66f, 1.08f);
+            var left = new Vector3(-0.38f, 0f, -0.24f);
+            var tip = new Vector3(0f, 0f, 0.5f);
+            var right = new Vector3(0.38f, 0f, -0.24f);
+            var down = Vector3.down * 0.56f;
+            // Separate vertices per face keep the edges sharp under directional light.
+            headMesh = new Mesh { name = "Triangular bull head" };
+            headMesh.vertices = new[]
+            {
+                left, tip, right, left + down, right + down, tip + down,
+                left + down, tip + down, tip, left,
+                tip + down, right + down, right, tip,
+                right + down, left + down, left, right,
+                new Vector3(-0.16f, 0.005f, -0.08f), new Vector3(0f, 0.005f, 0.32f),
+                new Vector3(0.16f, 0.005f, -0.08f)
+            };
+            headMesh.subMeshCount = 2;
+            headMesh.SetTriangles(new[]
+            {
+                0, 1, 2, 3, 4, 5,
+                6, 7, 8, 6, 8, 9,
+                10, 11, 12, 10, 12, 13,
+                14, 15, 16, 14, 16, 17
+            }, 0);
+            headMesh.SetTriangles(new[] { 18, 19, 20 }, 1);
+            headMesh.RecalculateNormals();
+            head.GetComponent<MeshFilter>().sharedMesh = headMesh;
+            head.GetComponent<MeshRenderer>().sharedMaterials = new[] { material, marking };
+            return head.transform;
+        }
+
         static GameObject Shape(string label, PrimitiveType type, Transform parent, Vector3 position, Vector3 scale, Material material, bool solid = false)
         {
             var shape = GameObject.CreatePrimitive(type);
@@ -615,6 +704,7 @@ namespace BullFighting
 
         void OnDestroy()
         {
+            if (headMesh) Destroy(headMesh);
             if (runtimeTuning) Destroy(runtimeTuning);
             if (fallbackMatadorTuning) Destroy(fallbackMatadorTuning);
             foreach (var material in materials) if (material != null) Destroy(material);

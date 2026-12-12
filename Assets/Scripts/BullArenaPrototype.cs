@@ -6,6 +6,7 @@ namespace BullFighting
 {
     public sealed class BullArenaPrototype : MonoBehaviour
     {
+        static readonly string[] CelebrationLabels = { "Buck in place", "Return to center" };
         static readonly string[] MatadorLabels = { "Basic", "Harpoon", "Rear", "Counter" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
@@ -175,6 +176,9 @@ namespace BullFighting
             var tail = Shape("Tail", PrimitiveType.Capsule, hindquarters, new Vector3(0f, 0.05f, -1.3f), new Vector3(0.12f, 0.4f, 0.12f), dark);
             tail.transform.localRotation = Quaternion.Euler(65f, 0f, 0f);
             motor.ResetBull();
+            rageHorn = Resources.Load<Texture2D>("RageHorn");
+            rageMuzzle = Resources.Load<Texture2D>("RageMuzzle");
+            ragePuff = Resources.Load<Texture2D>("RagePuff");
             rageVignette = new BullRageVignette(motor.RageStage);
             ResetRearHeading();
             FollowBull(true);
@@ -621,8 +625,8 @@ namespace BullFighting
             headYaw = motor.ShoulderView
                 ? Mathf.Lerp(headYaw, Mathf.Clamp(yaw, -12f, 12f), 1f - Mathf.Exp(-9f * Time.deltaTime))
                 : Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
-            motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up)
-                * motor.transform.rotation;
+            if (motor.Bucking) motor.head.localRotation = Quaternion.identity;
+            else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
             FollowBull(false);
             tauntMark.Follow(motor.Provoked, motor.head, arenaCamera.transform);
             heading.enabled = !motor.ShoulderView && !motor.RageFull && motor.AimDirection.sqrMagnitude > 0f;
@@ -662,19 +666,23 @@ namespace BullFighting
         {
             float jump = motor.JumpProgress;
             float liftOff = 4f * jump * (1f - jump);
-            float sway = 0f;
+            float rock = 0f;
+            Vector3 offset = Vector3.up * (0.95f * liftOff);
+            Quaternion pose = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 0f, 0f);
             if (motor.Bucking)
             {
-                float hops = motor.BuckProgress * 3f;
-                int hop = Mathf.Min(2, Mathf.FloorToInt(hops));
-                float phase = hops - hop;
-                liftOff = 4f * phase * (1f - phase);
-                sway = (hop == 1 ? 1f : -1f) * liftOff;
+                // Positive rock lifts the left shoulder and turns the muzzle left.
+                float wave = Mathf.Sin(3f * Mathf.PI * motor.BuckProgress);
+                rock = wave * Mathf.Abs(wave);
+                pose = Quaternion.Euler(-17f * Mathf.Abs(rock), -35f * rock, -18f * rock);
+                // Pivot between the rear hooves so the chest and horns sweep to the side.
+                var rearPivot = new Vector3(0f, -0.7f, -0.65f);
+                offset = rearPivot - pose * rearPivot;
             }
             bool landed = airborne && liftOff <= 0f;
             airborne = liftOff > 0f;
-            bullVisual.localPosition = new Vector3(0.55f * sway, 0.95f * liftOff, 0f);
-            bullVisual.localRotation = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 18f * sway, -15f * sway);
+            bullVisual.localPosition = offset;
+            bullVisual.localRotation = pose;
             float brace = motor.Braking ? Mathf.Clamp01(motor.Speed / 5f) : 0f;
             brakePose = Mathf.MoveTowards(brakePose, brace, Time.deltaTime * (brace > brakePose ? 14f : 4f));
             torso.localRotation = Quaternion.Euler(10f * brakePose, 0f, 0f);
@@ -698,17 +706,18 @@ namespace BullFighting
                 var position = leg.localPosition;
                 position.z = (i % 2 == 0 ? -0.65f : 0.65f) + stride * Mathf.Lerp(0.12f, 0.19f, run);
                 position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, liftOff);
+                float raisedSide = Mathf.Max(0f, -Mathf.Sign(position.x) * rock);
+                if (position.z > 0f) position.y += 0.22f * raisedSide;
                 leg.localPosition = position;
                 float braceAngle = position.z > 0f ? -26f : 12f;
                 float tuck = (i % 2 == 0 ? -28f : 28f) * liftOff;
-                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose + tuck, 0f, 0f);
+                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose + tuck, 0f, 16f * rock);
             }
             int pair = (int)walkPhase;
             if (!airborne)
                 dust.Tick(Time.deltaTime, landed || (pair != previousPair && speed > 0f) ? pair : -1);
         }
 
-        GUIStyle rageLabel;
 
         static void Fill(Rect rect, Color color)
         {
@@ -769,51 +778,70 @@ namespace BullFighting
             GUI.color = previous;
         }
 
+        Texture2D rageHorn, rageMuzzle, ragePuff;
+        float? snortStarted;
+
         void DrawRage()
         {
             DrawRageChanges();
-            rageLabel ??= new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold,
-                fontSize = 13, normal = { textColor = Color.white }
-            };
+            if (Event.current.type != EventType.Repaint) return;
             float capacity = motor.tuning.maxRage;
             float fraction = Mathf.Clamp01(motor.Rage / capacity);
-            float height = Mathf.Min(340f, Screen.height * 0.48f);
-            float x = Screen.width - 60f;
-            float y = (Screen.height - height) * 0.5f;
-            var accent = motor.RageStage switch
+            Color accent = motor.RageStage switch
             {
                 3 => new Color32(245, 45, 36, 255),
                 2 => new Color32(255, 133, 15, 255),
                 _ => new Color32(255, 226, 46, 255)
             };
-            Fill(new Rect(x - 44, y - 30, 88, height + 60), new Color(0.07f, 0.04f, 0.04f, 0.9f));
-            GUI.Label(new Rect(x - 44, y - 27, 88, 24), $"RAGE {motor.RageStage}", rageLabel);
-            Fill(new Rect(x - 12, y, 24, height), new Color(0.31f, 0.19f, 0.18f));
+            Color ink = new Color32(33, 15, 25, 255);
+            float scale = Mathf.Min(Screen.width / 600f, Mathf.Clamp(Screen.height / 900f, 0.65f, 1.6f));
+            float center = Screen.width * 0.5f;
+            float top = Screen.height - 98f * scale;
+            Rect Box(float x, float y, float w, float h) =>
+                new Rect(center + x * scale, top + y * scale, w * scale, h * scale);
+
+            const float width = 420f, left = -width / 2;
+            Fill(Box(left - 6, -6, width + 12, 38), ink);
+            Fill(Box(left, 0, width, 26), new Color32(82, 47, 46, 255));
             // Keep the live value visible while the lost portion drains during hit stop.
             const float drainSeconds = 0.55f;
             if (hitAge < drainSeconds && rageBeforeHit > motor.Rage)
             {
                 float remaining = 1f - hitAge / drainSeconds;
                 float trail = Mathf.Lerp(fraction, Mathf.Clamp01(rageBeforeHit / capacity), remaining * remaining);
-                Fill(new Rect(x - 12, y + height * (1 - trail), 24, height * (trail - fraction)),
-                    new Color(1f, 0.87f, 0.58f));
+                Fill(Box(left + width * fraction, 0, width * (trail - fraction), 26), new Color(1f, 0.87f, 0.58f));
             }
-            Fill(new Rect(x - 12, y + height * (1 - fraction), 24, height * fraction), accent);
-            for (int i = 1; i < 10; i++)
-                Fill(new Rect(x - 12, y + height * i / 10, 24, 1), new Color(0, 0, 0, 0.48f));
-            DrawThreshold(motor.tuning.stage2Rage);
-            DrawThreshold(motor.tuning.stage3Rage);
-
-            void DrawThreshold(float threshold)
+            Fill(Box(left, 0, width * fraction, 26), accent);
+            Fill(Box(left, 1, width * fraction, 4), new Color(1, 1, 1, 0.28f));
+            Fill(Box(left, 21, width * fraction, 5), new Color(0.3f, 0, 0, 0.24f));
+            if (motor.Rage <= motor.tuning.stage3Rage)
             {
-                if (threshold <= 0 || threshold >= capacity) return;
-                float lineY = y + height * (1f - threshold / capacity);
-                Fill(new Rect(x - 18, lineY - 1, 36, 2), Color.white);
+                snortStarted = null;
+                return;
             }
-            GUI.Label(new Rect(x - 44, y + height + 3, 88, 24),
-                $"{Mathf.FloorToInt(Mathf.Min(motor.Rage, capacity))} / {capacity:0.##}", rageLabel);
+            snortStarted ??= Time.unscaledTime;
+            float age = Time.unscaledTime - snortStarted.Value;
+            float size = Mathf.SmoothStep(0.6f, 1f, age / 0.16f);
+            float breath = Mathf.Clamp01(Mathf.Repeat(age, 1.15f) / 0.68f);
+            float spread = 1f - (1f - breath) * (1f - breath);
+            const float muzzleTop = 20f;
+            GUI.DrawTexture(Box(-32, muzzleTop, 64, 32), rageMuzzle);
+            var previous = GUI.color;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                var uv = side < 0 ? new Rect(1, 0, -1, 1) : new Rect(0, 0, 1, 1);
+                float hornWidth = 68 * size;
+                float root = width / 2 + 2;
+                GUI.DrawTextureWithTexCoords(Box(side < 0 ? -root - hornWidth : root,
+                    32 - 72 * size, hornWidth, 72 * size), rageHorn, uv);
+                if (breath >= 1f) continue;
+                float puffWidth = 12 + 64 * spread;
+                float offset = 14 + 32 * breath * breath;
+                GUI.color = new Color(1, 1, 1, 1f - breath * breath);
+                GUI.DrawTextureWithTexCoords(Box(side < 0 ? -offset - puffWidth : offset,
+                    muzzleTop + 17 + 9 * breath, puffWidth, puffWidth / 2), ragePuff, uv);
+                GUI.color = previous;
+            }
         }
 
         void DrawMatadorHealth()
@@ -908,6 +936,8 @@ namespace BullFighting
 
             var settings = motor.tuning;
             scroll = GUILayout.BeginScrollView(scroll);
+            GUILayout.Label("Hit celebration");
+            motor.HitCelebration = (BullMotor.Celebration)GUILayout.Toolbar((int)motor.HitCelebration, CelebrationLabels);
             GUILayout.Label("Select one input. Both use the same motor.");
             int selection = GUILayout.Toolbar(motor.mode == BullMotor.ControlMode.Keyboard ? 0 : 1,
                 new[] { "Keyboard (default)", "Mouse" });

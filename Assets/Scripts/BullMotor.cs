@@ -334,7 +334,16 @@ namespace BullFighting
             body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 
-        internal void BeginBuck()
+        internal enum Celebration { BuckInPlace, ReturnToCenter }
+        internal Celebration HitCelebration { get; set; } = Celebration.BuckInPlace;
+
+        internal void CelebrateHit(float lapSeconds, Vector3 direction)
+        {
+            if (HitCelebration == Celebration.ReturnToCenter) BeginCircle(lapSeconds, direction);
+            else BeginBuck();
+        }
+
+        void BeginBuck()
         {
             StopForCelebration();
             buckStartedAt = Time.fixedTime;
@@ -350,9 +359,7 @@ namespace BullFighting
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 
-        internal void BeginCircle(float lapSeconds) => BeginCircle(lapSeconds, dashDirection);
-
-        internal void BeginCircle(float lapSeconds, Vector3 direction)
+        void BeginCircle(float lapSeconds, Vector3 direction)
         {
             dashDirection = direction;
             Circling = true;

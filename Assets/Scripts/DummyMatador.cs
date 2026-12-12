@@ -32,7 +32,7 @@ namespace BullFighting
             var center = transform.parent.position + Vector3.up * 0.9f;
             flight = new MatadorFlight(tuning, transform.position + Vector3.up * 0.9f,
                 center, bull.DashDirection, radii, 0.3f);
-            bull.BeginBuck();
+            bull.CelebrateHit(tuning.lapSeconds, bull.DashDirection);
             Hit?.Invoke();
         }
 

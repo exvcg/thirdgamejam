@@ -11,6 +11,7 @@ namespace BullFighting
         readonly Transform grip;
         Transform shooter;
         readonly LineRenderer[] rays = new LineRenderer[11];
+        Quaternion aimRotation;
         float firedAt;
         public bool Firing { get; private set; }
 
@@ -46,9 +47,11 @@ namespace BullFighting
                 Vector3.Dot(offset.normalized, forward) >= Mathf.Cos(angle * 0.5f * Mathf.Deg2Rad);
         }
 
-        public void Aim(float range, float angle)
+        public void Aim(float range, float angle, Vector3 heading)
         {
             Firing = false;
+            aimRotation = Quaternion.LookRotation(-heading);
+            weapon.transform.rotation = aimRotation;
             weapon.SetActive(true);
             for (int i = 0; i < rays.Length; i++)
             {
@@ -71,6 +74,7 @@ namespace BullFighting
 
         public void Tick()
         {
+            if (weapon.activeSelf) weapon.transform.rotation = aimRotation;
             if (!Firing) return;
             float age = Time.time - firedAt;
             if (age >= KickSeconds + RecoverSeconds)

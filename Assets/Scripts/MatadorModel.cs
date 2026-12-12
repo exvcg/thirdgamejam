@@ -5,9 +5,16 @@ namespace BullFighting
 {
     sealed class MatadorModel
     {
+        // The face points along local -Z. Ignore height during jumps.
+        internal static Quaternion FacingBull(Vector3 position, Vector3 bull, Quaternion fallback)
+        {
+            var away = position - bull;
+            away.y = 0f;
+            return away.sqrMagnitude > 0.001f ? Quaternion.LookRotation(away) : fallback;
+        }
+
         public Transform Root { get; }
         public GameObject Cape { get; }
-        // Aim through the inner quarter so the bull passes within counter range.
         internal Vector3 CapePassPoint => Cape.transform.TransformPoint(vertices[Rows / 2 * (Columns + 1) + Columns / 4]);
 
         const int Columns = 24, Rows = 16;

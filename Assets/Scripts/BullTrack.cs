@@ -2,18 +2,22 @@ using UnityEngine;
 
 namespace BullFighting
 {
-    // Distances run along the same closed polyline used for the sand marking.
+    // The celebration follows a wider oval than the chalk marking.
     internal sealed class BullTrack
     {
         readonly Vector3[] points;
         readonly float[] distances;
         public readonly Vector3 Center;
         public float Length => distances[points.Length];
+        const float LaneScale = 1.1f;
+        public float MarkingLength => Length / LaneScale;
 
         public BullTrack(Vector3 center, Vector3[] vertices)
         {
             Center = center;
-            points = vertices;
+            points = new Vector3[vertices.Length];
+            for (int i = 0; i < points.Length; i++)
+                points[i] = center + (vertices[i] - center) * LaneScale;
             distances = new float[points.Length + 1];
             for (int i = 0; i < points.Length; i++)
                 distances[i + 1] = distances[i] + Vector3.Distance(points[i], Next(i));

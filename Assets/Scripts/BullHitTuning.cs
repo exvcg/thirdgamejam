@@ -24,8 +24,8 @@ namespace BullFighting
         [Min(1f)] public float knockoutHeight = 30f;
 
         [Header("Bull lap")]
-        [Tooltip("Full-lap equivalent for speed. The bull turns inward after 150 degrees.")]
-        [Min(0.5f)] public float lapSeconds = 1.2f / 0.85f;
+        [Tooltip("Speed is based on one lap of the chalk ring. Control resumes facing inward at 120 degrees.")]
+        [Min(0.5f)] public float lapSeconds = 2.344f;
 
         void OnValidate()
         {

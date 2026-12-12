@@ -291,9 +291,10 @@ namespace BullFighting
 
         public void Tick(float dt, int landedPair, bool airborne)
         {
-            TickGrooves(motor.Recoiling && !airborne);
+            bool sliding = motor.Recoiling || motor.Drift > 0.35f;
+            TickGrooves(sliding && !airborne);
             if (dt > 0f) TickDash((motor.Dashing || motor.DashStep) && !airborne && !motor.Recoiling);
-            if (airborne || motor.Recoiling) return;
+            if (airborne || sliding) return;
             float speed = motor.Speed;
             if (motor.Braking && !wasBraking) distanceToStep = 0f;
             wasBraking = motor.Braking;

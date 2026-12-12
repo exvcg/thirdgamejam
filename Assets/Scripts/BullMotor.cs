@@ -88,18 +88,19 @@ namespace BullFighting
                 return;
             }
             if (Dashing || Circling || Recoiling || !controlsEnabled || !focused) return;
-            if (!Provoked) ReadSteering(keyboard);
             if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
-                dashDirection = HeadDirection;
-                AimDirection = Vector3.zero;
+                // Lock the visible head heading before processing new steering input.
+                dashDirection = head ? Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized : transform.forward;
                 // Lock distance before the dash adds rage or a hit reduces it.
                 int steps = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / Time.fixedDeltaTime));
                 dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
                 dashDistance = NextDashDistance;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
+                return;
             }
+            if (!Provoked) ReadSteering(keyboard);
         }
 
         void ReadSteering(Keyboard keyboard)
@@ -283,7 +284,11 @@ namespace BullFighting
                 if (Vector3.Dot(commandedVelocity, contact.normal) >= 0f) continue;
                 dashRemaining = 0f;
                 float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
-                recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, MaxSpeed);
+                // StepRecoil samples before decelerating, so travel is speed * (duration + dt) / 2.
+                // Preserve the old 2 s travel at the new 1.5 s default, including capped hits.
+                float dt = Time.fixedDeltaTime;
+                float distanceScale = (2f + dt) / (1.5f + dt);
+                recoilVelocity = -commandedVelocity.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
                 recoilDuration = recoilRemaining = tuning.recoilSeconds;
                 WallHit?.Invoke(contact.point);
                 return;

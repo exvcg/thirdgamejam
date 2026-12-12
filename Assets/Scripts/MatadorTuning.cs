@@ -11,8 +11,11 @@ namespace BullFighting
 
         [Header("Taunt")]
         [Min(0.1f)] public float tauntInterval = 10f;
-        [Min(0.1f)] public float tauntDuration = 5f;
+        [Min(0.1f)] public float tauntDuration = 3f;
         [Min(0)] public int ragePerTaunt = 50;
+
+        [Header("Pattern recovery")]
+        [Min(0f)] public float patternRecoverySeconds = 1f;
 
         [Header("Hop")]
         [Min(0.1f)] public float hopInterval = 0.5f;

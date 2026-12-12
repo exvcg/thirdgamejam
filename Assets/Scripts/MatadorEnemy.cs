@@ -6,7 +6,11 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
-        public enum Variant { Basic, Harpoon, Rear }
+        public enum Variant { Basic, Harpoon, Rear, Counter }
+        bool IsCounter => Kind == Variant.Counter;
+        bool offeringCape;
+        bool clearingCape;
+        internal bool CounterHit { get; private set; }
         public event System.Action Hit;
         public event System.Action Dodged;
         public event System.Action DashDodged;
@@ -31,7 +35,7 @@ namespace BullFighting
         MatadorDashStreaks streaks;
         MatadorHarpoon harpoon;
         LineRenderer aimLine;
-        Vector2 arenaRadii;
+        Vector2 arenaRadii, standardRadii;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
         float nextSpecial, throwAt;
@@ -56,7 +60,7 @@ namespace BullFighting
             model = visual;
             harpoon = projectile;
             aimLine = harpoonAim;
-            arenaRadii = radii;
+            standardRadii = arenaRadii = radii;
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
             body.useGravity = false;
@@ -79,8 +83,9 @@ namespace BullFighting
             gameObject.SetActive(false);
         }
 
-        internal bool TrySpawn(Variant variant)
+        internal bool TrySpawn(Variant variant, float largeRadius = 0f)
         {
+            arenaRadii = largeRadius > 0f ? Vector2.one * largeRadius : standardRadii;
             Vector3 position = spawn;
             if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
             if (variant == Variant.Harpoon)
@@ -90,7 +95,8 @@ namespace BullFighting
             }
 
             Kind = variant;
-            Health = MaxHealth = Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            CounterHit = offeringCape = clearingCape = false;
+            Health = MaxHealth = IsCounter ? 1 : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
             // Reactivating a Rigidbody reads its initial pose from the transform.
             transform.position = position;
             model.Cape.SetActive(false);
@@ -133,12 +139,12 @@ namespace BullFighting
             return hitbox;
         }
 
-        void StartHopping(Vector3 position)
+        void StartHopping(Vector3 position, bool keepPattern = false)
         {
             flight = null;
             flipping = false;
             hitbox.enabled = true;
-            hopsInPattern = 0;
+            if (!keepPattern) hopsInPattern = 0;
             SetHopOrigin(position);
         }
 
@@ -165,7 +171,7 @@ namespace BullFighting
                 body.MoveRotation(flipFacing * Quaternion.AngleAxis(spin, flipAxis));
                 if (t >= 1f)
                 {
-                    StartHopping(to);
+                    StartHopping(to, IsCounter);
                     patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
                 }
                 return;
@@ -180,7 +186,7 @@ namespace BullFighting
                 body.MovePosition(flight.Position);
                 if (Health == 0)
                     body.MoveRotation(Quaternion.AngleAxis(1080f * flight.Progress, flight.tumbleAxis));
-                if (flight.Progress >= 1f)
+                if (flight.Progress >= 1f || (IsCounter && OutsideCamera()))
                 {
                     if (Health == 0)
                     {
@@ -197,7 +203,14 @@ namespace BullFighting
                 nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
                 return;
             }
-            if (!bull.Dashing && TrySideFlip()) return;
+            if (IsCounter && (offeringCape || bull.RushingCape))
+            {
+                TickCape();
+                return;
+            }
+            if (clearingCape && Vector3.ProjectOnPlane(bull.Position - body.position, Vector3.up).sqrMagnitude > 4f)
+                clearingCape = false;
+            if (!clearingCape && !bull.Dashing && (!IsCounter || !bull.AtDashSpeed) && TrySideFlip()) return;
             if (bull.Provoked)
             {
                 if (Time.fixedTime >= tauntEnds)
@@ -221,13 +234,14 @@ namespace BullFighting
                 return;
             }
 
-            if (Time.fixedTime < moveStarted + HopDuration)
+            bool capeDue = IsCounter && Time.fixedTime >= nextTaunt;
+            if (!capeDue && Time.fixedTime < moveStarted + HopDuration)
             {
                 MoveInArc(HopDuration, settings.hopHeight);
                 return;
             }
 
-            if (harpoonInFlight || Time.fixedTime < patternReadyAt)
+            if (harpoonInFlight || (!capeDue && Time.fixedTime < patternReadyAt))
             {
                 Hop();
                 return;
@@ -243,12 +257,66 @@ namespace BullFighting
                 FaceBull();
                 model.Cape.SetActive(true);
                 model.Pose(0f, 1f);
-                bull.BeginTaunt(mark);
                 tauntEnds = Time.fixedTime + settings.tauntDuration;
                 nextTaunt = Time.fixedTime + settings.tauntInterval;
+                if (IsCounter)
+                {
+                    offeringCape = true;
+                    body.position = mark;
+                    TickCape();
+                }
+                else bull.BeginTaunt(mark);
                 return;
             }
             Hop();
+        }
+
+        bool OutsideCamera()
+        {
+            var camera = bull.viewCamera;
+            if (!camera) return false;
+            var p = camera.WorldToViewportPoint(body.position);
+            float margin = 0.55f / camera.orthographicSize;
+            return p.z <= camera.nearClipPlane || p.y < -margin || p.y > 1f + margin ||
+                p.x < -margin / camera.aspect || p.x > 1f + margin / camera.aspect;
+        }
+
+        void TickCape()
+        {
+            if (bull.RushingCape)
+            {
+                if (bull.Dashing && bull.CanCounter)
+                {
+                    CounterHit = true;
+                    EndTaunt();
+                    TakeHit(bull.DashDirection);
+                }
+                else if (bull.PassedCape)
+                {
+                    clearingCape = true;
+                    EndTaunt(settings.ragePerTaunt);
+                    StartHopping(body.position, true);
+                    DashDodged?.Invoke();
+                }
+                return;
+            }
+
+            Vector3 gap = Vector3.ProjectOnPlane(body.position - bull.Position, Vector3.up);
+            if (Time.fixedTime >= tauntEnds)
+            {
+                EndTaunt();
+                StartHopping(body.position, true);
+                return;
+            }
+            FaceBull(body.position);
+            if (gap.sqrMagnitude > 15f * 15f) return;
+
+            // Lock the line once so steering cannot turn back after crossing the cloth.
+            Vector3 target = model.CapePassPoint;
+            Vector3 direction = Vector3.ProjectOnPlane(target - bull.Position, Vector3.up).normalized;
+            if (direction == Vector3.zero) direction = bull.Forward;
+            offeringCape = false;
+            bull.RushCape(body.position, target, direction);
         }
 
         void StopAiming()
@@ -339,20 +407,21 @@ namespace BullFighting
 
         void EndTaunt(int rageGain = 0)
         {
+            offeringCape = false;
             model.Cape.SetActive(false);
             model.Pose(0f, 0f);
             bull.EndTaunt(rageGain);
             patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
         }
 
-        bool TrySideFlip()
+        bool TrySideFlip(bool touching = false)
         {
             // The head extends beyond the bull's body collider. Its pivot is on the top face.
             var head = bull.head;
             if (!head) return false;
             Vector3 center = head.TransformPoint(0f, -0.28f, 0.1f);
             const float radius = 0.4f;
-            if ((hitbox.ClosestPoint(center) - center).sqrMagnitude > radius * radius) return false;
+            if (!touching && (hitbox.ClosestPoint(center) - center).sqrMagnitude > radius * radius) return false;
 
             Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
             Vector3 right = Vector3.Cross(Vector3.up, forward);
@@ -386,12 +455,19 @@ namespace BullFighting
             to = from + displacement;
             to.y = spawn.y;
             var offset = to - transform.parent.position;
-            float scale = new Vector2(offset.x / (arenaRadii.x - 1f), offset.z / (arenaRadii.y - 1f)).magnitude;
+            float scale = ArenaScale(offset);
             if (scale > 1f)
             {
                 to = transform.parent.position + offset / scale;
                 to.y = spawn.y;
             }
+        }
+
+        // Leave room beyond the cloth for the bull's body before wall recoil.
+        float ArenaScale(Vector3 offset)
+        {
+            float margin = IsCounter ? 3f : 1f;
+            return new Vector2(offset.x / (arenaRadii.x - margin), offset.z / (arenaRadii.y - margin)).magnitude;
         }
 
         void Hop()
@@ -400,17 +476,16 @@ namespace BullFighting
             {
                 from = to;
                 float distance = settings.stepDistance;
-                bool largeStep = hopsInPattern == 2;
+                int smallSteps = IsCounter ? 4 : 2;
+                bool largeStep = hopsInPattern == smallSteps;
                 if (largeStep) distance *= settings.largeStepMultiplier;
-                hopsInPattern = (hopsInPattern + 1) % 3;
+                hopsInPattern = (hopsInPattern + 1) % (smallSteps + 1);
                 float angle = Random.value * Mathf.PI * 2f;
                 var step = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance;
                 // Keep the entire hitbox inside the oval, including near the wall.
                 var offset = from - transform.parent.position;
                 Vector3 candidate = offset + step;
-                float x = candidate.x / (arenaRadii.x - 1f);
-                float z = candidate.z / (arenaRadii.y - 1f);
-                if (x * x + z * z > 1f)
+                if (ArenaScale(candidate) > 1f)
                     step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), distance);
                 to = from + step;
                 if (largeStep) streaks.Play(step, settings.hopInterval * 0.7f);
@@ -437,21 +512,33 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
-            if (bull.RageFull || !bull.DashStep) return;
+            if (bull.RageFull || bull.RushingCape || clearingCape) return;
+            if (IsCounter && !bull.DashStep)
+            {
+                if (bull.AtDashSpeed) TakeHit(bull.Velocity.normalized);
+                else TrySideFlip(true);
+                return;
+            }
+            if (!bull.DashStep) return;
             if (bull.Provoked)
             {
                 FlipOverBull();
                 return;
             }
+            TakeHit(bull.DashDirection);
+        }
+
+        void TakeHit(Vector3 direction)
+        {
             streaks.Stop();
             StopAiming();
             Health--;
             if (Health == 0) harpoon.gameObject.SetActive(false);
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
-            flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii,
+            flight = new MatadorFlight(hitSettings, body.position, center, direction, arenaRadii,
                 BodyRadius, knockout: Health == 0);
-            bull.BeginCircle(hitSettings.lapSeconds);
+            bull.BeginCircle(hitSettings.lapSeconds, direction);
             Hit?.Invoke();
         }
     }

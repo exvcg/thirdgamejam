@@ -7,6 +7,8 @@ namespace BullFighting
     {
         public Transform Root { get; }
         public GameObject Cape { get; }
+        // Aim through the inner quarter so the bull passes within counter range.
+        internal Vector3 CapePassPoint => Cape.transform.TransformPoint(vertices[Rows / 2 * (Columns + 1) + Columns / 4]);
 
         const int Columns = 24, Rows = 16;
         const int FaceSize = (Columns + 1) * (Rows + 1);

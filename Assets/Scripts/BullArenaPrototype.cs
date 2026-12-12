@@ -34,7 +34,8 @@ namespace BullFighting
         readonly List<Transform> legs = new List<Transform>();
         float walkPhase;
         float walkWeight;
-        Transform torso, hindquarters;
+        Transform bullVisual, torso, hindquarters;
+        bool airborne;
         Mesh headMesh;
         Vector3 previousPosition;
         float previousYaw, rearOffset;
@@ -103,12 +104,14 @@ namespace BullFighting
             CreateSpectators(ivory, gateWidth);
 
             // Ground markings give a sense of speed when the walls are off screen.
-            foreach (float scale in new[] { 0.25f, 0.6f, 0.88f })
+            const float trackScale = 0.6f;
+            var track = new Vector3[segments];
+            foreach (float scale in new[] { 0.25f, trackScale, 0.88f })
             {
                 var ring = new GameObject("Sand marking").AddComponent<LineRenderer>();
                 ring.transform.SetParent(transform, false);
                 ring.useWorldSpace = false;
-                ring.sharedMaterial = ivory;
+                ring.sharedMaterial = scale == trackScale ? red : ivory;
                 ring.widthMultiplier = 0.065f;
                 ring.loop = true;
                 ring.positionCount = segments;
@@ -117,6 +120,7 @@ namespace BullFighting
                     Vector3 point = Rim(i * Mathf.PI * 2f / segments) * scale;
                     point.y = 0f;
                     ring.SetPosition(i, point);
+                    if (scale == trackScale) track[i] = transform.TransformPoint(point);
                 }
             }
 
@@ -131,15 +135,16 @@ namespace BullFighting
             motor.WallHit += OnWallHit;
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
             motor.tuning = runtimeTuning;
+            motor.Track = new BullTrack(transform.position, track);
             motor.viewCamera = arenaCamera;
             dust = new BullHoofDust(motor);
             dashWind = new BullDashWind(bull.transform);
-            var bullModel = new GameObject("Bull model").transform;
-            bullModel.SetParent(bull.transform, false);
+            bullVisual = new GameObject("Bull model").transform;
+            bullVisual.SetParent(bull.transform, false);
             var front = new GameObject("Forequarters").transform;
-            front.SetParent(bullModel, false);
+            front.SetParent(bullVisual, false);
             hindquarters = new GameObject("Hindquarters").transform;
-            hindquarters.SetParent(bullModel, false);
+            hindquarters.SetParent(bullVisual, false);
             torso = new GameObject("Chest").transform;
             torso.SetParent(front, false);
             // Keep the rear slightly inside the chest so turns don't expose a gap.
@@ -147,7 +152,7 @@ namespace BullFighting
             Shape("Rump", PrimitiveType.Cube, hindquarters, new Vector3(0f, 0.02f, -0.375f), new Vector3(0.79f, 0.64f, 1.35f), dark);
             var gold = Material("Heading", new Color(1f, 0.72f, 0.2f));
             motor.head = CreateHead(torso, dark, gold);
-            tauntMark = Instantiate(Resources.Load<BullTauntMark>("BullTauntMark"), bullModel);
+            tauntMark = Instantiate(Resources.Load<BullTauntMark>("BullTauntMark"), bullVisual);
             tauntMark.gameObject.SetActive(false);
             for (int side = -1; side <= 1; side += 2)
             {
@@ -202,7 +207,7 @@ namespace BullFighting
                 {
                     // Only the visual children move. Physics stays at the two starting marks.
                     motor.enabled = matador.enabled = false;
-                    entrance = new ArenaEntrance(gates, arenaCamera, cameraTuning, radii, matadorModel, bullModel, motor.head, tail.transform, legs, dust);
+                    entrance = new ArenaEntrance(gates, arenaCamera, cameraTuning, radii, matadorModel, bullVisual, motor.head, tail.transform, legs, dust);
                 }
             }
             else
@@ -239,6 +244,7 @@ namespace BullFighting
 
         Vector3 LookAhead()
         {
+            if (motor.Circling) return Vector3.zero;
             if (motor.Provoked || motor.Dashing || motor.mode == BullMotor.ControlMode.Keyboard)
                 return Vector3.ClampMagnitude(motor.Velocity * cameraTuning.lookAheadTime, cameraTuning.keyboardLookAhead);
 
@@ -343,15 +349,13 @@ namespace BullFighting
             else framing = Mathf.MoveTowards(framing, 0f, Time.deltaTime * 2f);
             if (framing > 0f)
             {
-                var opponent = practiceDummy ? practiceDummy.transform.position + Vector3.up * 0.9f : matador.transform.position;
-                var halfGap = (opponent - target) * 0.5f;
-                // Pan toward the airborne matador without changing the restored zoom or losing the bull.
-                var offset = Quaternion.Inverse(rotation) * halfGap;
-                float maxX = Mathf.Max(0f, size * arenaCamera.aspect - 1.5f);
-                float maxY = Mathf.Max(0f, size - 1.5f);
-                offset.x = Mathf.Clamp(offset.x, -maxX, maxX);
-                offset.y = Mathf.Clamp(offset.y, -maxY, maxY);
-                cameraFocus = Vector3.Lerp(cameraFocus, target + rotation * offset, Mathf.SmoothStep(0f, 1f, framing));
+                float blend = Mathf.SmoothStep(0f, 1f, framing);
+                var center = motor.Track.Center;
+                center.y = target.y;
+                cameraFocus = Vector3.Lerp(cameraFocus, center, blend);
+                float fit = Mathf.Max((arenaWidth * 0.5f + 1f) / arenaCamera.aspect,
+                    arenaDepth * 0.5f * Mathf.Sin(cameraTuning.pitch * Mathf.Deg2Rad) + 1f);
+                size = Mathf.Lerp(size, Mathf.Max(size, fit), blend);
             }
             arenaCamera.orthographicSize = size;
             if (hit && hitAge < hit.shakeSeconds)
@@ -399,6 +403,7 @@ namespace BullFighting
             ClearHit();
             if (practiceDummy) practiceDummy.ResetDummy();
             brakePose = 0f;
+            airborne = false;
             walkPhase = walkWeight = 0f;
             motor.ResetBull();
             ResetRearHeading();
@@ -493,6 +498,12 @@ namespace BullFighting
 
         void AnimateWalk()
         {
+            float jump = motor.JumpProgress;
+            float liftOff = 4f * jump * (1f - jump);
+            bool landed = airborne && jump >= 1f;
+            airborne = liftOff > 0f;
+            bullVisual.localPosition = Vector3.up * (0.95f * liftOff);
+            bullVisual.localRotation = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 0f, 0f);
             float brace = motor.Braking ? Mathf.Clamp01(motor.Speed / 5f) : 0f;
             brakePose = Mathf.MoveTowards(brakePose, brace, Time.deltaTime * (brace > brakePose ? 14f : 4f));
             torso.localRotation = Quaternion.Euler(10f * brakePose, 0f, 0f);
@@ -511,17 +522,19 @@ namespace BullFighting
             for (int i = 0; i < legs.Count; i++)
             {
                 float sign = i == 0 || i == 3 ? 1f : -1f;
-                float stride = swing * sign;
+                float stride = swing * sign * (1f - liftOff);
                 var leg = legs[i];
                 var position = leg.localPosition;
                 position.z = (i % 2 == 0 ? -0.65f : 0.65f) + stride * Mathf.Lerp(0.12f, 0.19f, run);
-                position.y = -0.43f + Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run);
+                position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, liftOff);
                 leg.localPosition = position;
                 float braceAngle = position.z > 0f ? -26f : 12f;
-                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose, 0f, 0f);
+                float tuck = (i % 2 == 0 ? -28f : 28f) * liftOff;
+                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose + tuck, 0f, 0f);
             }
             int pair = (int)walkPhase;
-            dust.Tick(Time.deltaTime, pair != previousPair && speed > 0f ? pair : -1);
+            if (!airborne)
+                dust.Tick(Time.deltaTime, landed || (pair != previousPair && speed > 0f) ? pair : -1);
         }
 
         GUIStyle rageLabel, gameOverLabel;
@@ -660,14 +673,14 @@ namespace BullFighting
                 new[] { "Keyboard (default)", "Mouse" });
             motor.mode = selection == 0 ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
             motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Auto-charge + steering (OFF = coast)");
-            GUILayout.Label($"Keyboard: steer with WASD / arrows.\nMouse: move cursor to steer.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
+            GUILayout.Label($"Keyboard: steer with WASD / arrows.\nMouse: move cursor to steer.\nSpace: speed boost for {settings.dashSeconds:0.##} s.");
             Slider("Launch speed (m/s)", ref settings.launchSpeed, 0f, 13f);
             Slider("Acceleration", ref settings.acceleration, 5f, 40f);
             Slider("Brake deceleration (m/s짼)", ref settings.brakeDeceleration, 10f, 80f);
             Slider("Base maximum speed", ref settings.maxSpeed, 4f, 22f);
             Slider("Base dash distance (m)", ref settings.baseDashDistance, 1f, 15f);
             Slider("Max dash distance (m)", ref settings.maxDashDistance, settings.baseDashDistance, 30f);
-            GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Next dash: {motor.NextDashDistance:0.##} m");
+            GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Dash target: {motor.NextDashDistance:0.##} m");
             Slider("Turn acceleration", ref settings.turnAcceleration, 2f, 30f);
             Slider("Minimum turn radius (m)", ref settings.minTurnRadius, 0.5f, 6f);
             Slider("Rear follow distance (m)", ref settings.rearFollowDistance, 0.1f, 1.5f);

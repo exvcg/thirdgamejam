@@ -147,6 +147,13 @@ namespace BullFighting
                 }
                 return;
             }
+
+            if (bull.Circling)
+            {
+                // Let the bull finish facing center before another taunt can take over.
+                nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
+                return;
+            }
             if (bull.Provoked)
             {
                 if (Time.fixedTime >= tauntEnds)
@@ -361,7 +368,7 @@ namespace BullFighting
             var center = transform.parent.position + Vector3.up * BodyHeight;
             flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii,
                 BodyRadius, knockout: Health == 0);
-            bull.BeginCircle(flight);
+            bull.BeginCircle(hitSettings.lapSeconds);
             Hit?.Invoke();
         }
     }

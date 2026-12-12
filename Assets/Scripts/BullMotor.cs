@@ -32,12 +32,22 @@ namespace BullFighting
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         public bool DashStep { get; private set; }
         public Vector3 DashDirection => dashDirection;
-        public bool Circling => lap != null;
-        MatadorFlight lap;
-        Vector3 circleCenter, circleStart;
+        public bool Circling { get; private set; }
+        internal BullTrack Track { get; set; }
+        bool leavingCircle;
+        Vector3 takeoff, takeoffControl, landingControl, entryPoint;
+        Quaternion takeoffRotation, landingRotation;
+        internal float JumpProgress => Circling ? Mathf.Clamp01((circleStep - 1f +
+            (Time.time - Time.fixedTime) / Time.fixedDeltaTime) / approachSteps) : 0f;
+        float entryDistance, trackSpeed, arcSeconds, returnSeconds;
+        float preDashSpeed, returnSpeed;
+        Vector3 exitPoint, turnControl;
+        readonly float[] returnDistances = new float[49];
+        int approachSteps, circleStep;
         float dashRemaining;
         float dashDuration;
         float dashDistance;
+        float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
         float slowedUntil, slowedSpeedMultiplier;
@@ -64,8 +74,7 @@ namespace BullFighting
         public bool Provoked => tauntTarget != null;
         public bool Slowed => !Provoked && Time.fixedTime < slowedUntil;
         public Vector3 AimDirection { get; private set; }
-        public Vector3 HeadDirection => Dashing ? dashDirection :
-            AimDirection != Vector3.zero ? AimDirection : transform.forward;
+        public Vector3 HeadDirection => AimDirection != Vector3.zero ? AimDirection : transform.forward;
         Rigidbody body;
         Vector3 spawn;
         Quaternion spawnRotation;
@@ -86,6 +95,7 @@ namespace BullFighting
 
         void Update()
         {
+            if (Circling) return;
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
@@ -96,18 +106,18 @@ namespace BullFighting
                 dashRemaining = 0f;
                 return;
             }
-            if (Dashing || Circling || Recoiling || !controlsEnabled || !focused) return;
-            if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            if (Recoiling || !controlsEnabled || !focused) return;
+            if (!Dashing && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
-                // Lock the visible head heading before processing new steering input.
-                dashDirection = head ? Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized : transform.forward;
                 // Lock distance before the dash adds rage or a hit reduces it.
                 int steps = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / Time.fixedDeltaTime));
                 dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
                 dashDistance = NextDashDistance;
+                // Sample once so consecutive boosts cannot compound above the driving cap.
+                preDashSpeed = Mathf.Min(Speed, MaxSpeed);
+                dashSpeedFloor = preDashSpeed * 1.1f;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
-                return;
             }
             if (!Provoked) ReadSteering(keyboard);
         }
@@ -155,10 +165,20 @@ namespace BullFighting
                 return;
             }
             DashStep = Dashing;
-            if (Circling)
+            if (Circling && !leavingCircle)
             {
-                WalkCircle(dt);
+                RunLap(dt);
                 return;
+            }
+            if (leavingCircle)
+            {
+                // The final MoveRotation has now been simulated. Don't carry its spin
+                // or count the scripted arc as distance travelled under player control.
+                leavingCircle = false;
+                Circling = false;
+                body.angularVelocity = Vector3.zero;
+                body.linearVelocity = Forward * returnSpeed;
+                displacement = Vector3.zero;
             }
             if (Provoked)
             {
@@ -173,12 +193,6 @@ namespace BullFighting
                     tuning.brakeDeceleration * dt);
                 launchPending = commandedVelocity.sqrMagnitude < 0.0001f;
             }
-            else if (Dashing)
-            {
-                body.angularVelocity = Vector3.zero;
-                body.MoveRotation(Quaternion.LookRotation(dashDirection));
-                commandedVelocity = dashDirection * StepDash(dt);
-            }
             else
             {
                 Vector3 forward = body.rotation * Vector3.forward;
@@ -190,6 +204,13 @@ namespace BullFighting
                 else
                 {
                     commandedVelocity = StepDrive(forward, dt);
+                    if (DashStep)
+                    {
+                        // Boost the normal drive vector without snapping the body to the aim.
+                        dashDirection = commandedVelocity.sqrMagnitude > 0.0001f
+                            ? commandedVelocity.normalized : forward;
+                        commandedVelocity = dashDirection * Mathf.Max(StepDash(dt), dashSpeedFloor);
+                    }
                     // Only spend distance actually travelled, and stop turning if drive reverses.
                     float forwardSpeed = Mathf.Min(Vector3.Dot(displacement, forward) / dt,
                         Vector3.Dot(commandedVelocity, forward));
@@ -205,31 +226,99 @@ namespace BullFighting
             body.linearVelocity = commandedVelocity;
         }
 
-        public void BeginCircle(MatadorFlight flight)
+        internal void BeginCircle(float lapSeconds)
         {
-            lap = flight;
-            var center = flight.circleCenter;
+            Circling = true;
+            leavingCircle = false;
+            brakeHeld = launchPending = false;
             dashRemaining = recoilRemaining = 0f;
             DashStep = false;
             AimDirection = Vector3.zero;
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
-            circleCenter = new Vector3(center.x, body.position.y, center.z);
-            circleStart = body.position - circleCenter;
-            if (circleStart.sqrMagnitude < 0.001f) circleStart = -dashDirection;
+
+            float dt = Time.fixedDeltaTime;
+            trackSpeed = Track.Length / lapSeconds;
+            circleStep = 0;
+            // Lead the nearest point so the leap lands running along the track.
+            takeoff = body.position;
+            takeoff.y = Track.Center.y;
+            takeoffRotation = body.rotation;
+            entryDistance = Track.NearestDistance(takeoff + dashDirection * 1.5f) - 5f;
+            entryPoint = Track.Sample(entryDistance);
+            Vector3 tangent = Track.ClockwiseTangent(entryDistance);
+            landingRotation = Quaternion.LookRotation(tangent);
+            float gap = Vector3.Distance(takeoff, entryPoint);
+            approachSteps = Mathf.Max(1, Mathf.RoundToInt(Mathf.Clamp(gap / 20f, 0.32f, 0.48f) / dt));
+            takeoffControl = takeoff + dashDirection * Mathf.Min(1.8f, gap * 0.3f);
+            landingControl = entryPoint - tangent * (trackSpeed * approachSteps * dt / 3f);
+
+            float arc = Track.ClockwiseArcLength(entryDistance, 200f);
+            arcSeconds = arc / trackSpeed;
+            float exitDistance = entryDistance - arc;
+            exitPoint = Track.Sample(exitDistance);
+            turnControl = exitPoint + Track.ClockwiseTangent(exitDistance) * (Vector3.Distance(exitPoint, Track.Center) * 0.75f);
+
+            // Parameterize by distance so the bend does not introduce a second acceleration.
+            Vector3 previous = exitPoint;
+            int count = returnDistances.Length - 1;
+            for (int i = 1; i <= count; i++)
+            {
+                Vector3 point = ReturnPoint((float)i / count);
+                returnDistances[i] = returnDistances[i - 1] + Vector3.Distance(previous, point);
+                previous = point;
+            }
+            returnSpeed = Mathf.Min(preDashSpeed, MaxSpeed);
+            float duration = 2f * returnDistances[count] / (trackSpeed + returnSpeed);
+            returnSeconds = Mathf.Max(dt, Mathf.RoundToInt((arcSeconds + duration) / dt) * dt - arcSeconds);
         }
 
-        void WalkCircle(float dt)
+        Vector3 ReturnPoint(float t)
         {
-            float progress = lap.Progress;
-            var radial = Quaternion.AngleAxis(360f * progress, Vector3.up) * circleStart;
-            float radius = Mathf.SmoothStep(circleStart.magnitude, lap.circleRadius, progress * 4f);
-            var goal = circleCenter + radial.normalized * radius;
-            commandedVelocity = (goal - body.position) / dt;
-            if (progress >= 1f) lap = null;
-            body.linearVelocity = commandedVelocity;
+            float u = 1f - t;
+            return exitPoint * (u * u) + turnControl * (2f * u * t) + Track.Center * (t * t);
+        }
+
+        Vector3 ReturnToCenter(float t)
+        {
+            // Integral of a smoothstep speed blend, normalized to the curve length.
+            float integral = trackSpeed * t + (returnSpeed - trackSpeed) * t * t * t * (1f - 0.5f * t);
+            int count = returnDistances.Length - 1;
+            // Absorb fixed-step rounding in the middle, preserving both endpoint speeds.
+            float residual = returnDistances[count] - 0.5f * (trackSpeed + returnSpeed) * returnSeconds;
+            float correction = t * t * t * (10f + t * (6f * t - 15f));
+            float distance = returnSeconds * integral + residual * correction;
+            int i = 1;
+            while (i < count && returnDistances[i] < distance) i++;
+            float fraction = Mathf.InverseLerp(returnDistances[i - 1], returnDistances[i], distance);
+            return ReturnPoint((i - 1 + fraction) / count);
+        }
+
+        void RunLap(float dt)
+        {
+            int step = ++circleStep - approachSteps;
             body.angularVelocity = Vector3.zero;
-            if (commandedVelocity.sqrMagnitude > 0.001f)
-                body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(commandedVelocity), 360f * dt));
+            float elapsed = step * dt;
+            Vector3 goal;
+            if (step <= 0)
+            {
+                float t = (float)circleStep / approachSteps;
+                float u = 1f - t;
+                goal = takeoff * (u * u * u) + takeoffControl * (3f * u * u * t)
+                    + landingControl * (3f * u * t * t) + entryPoint * (t * t * t);
+                body.MoveRotation(Quaternion.Slerp(takeoffRotation, landingRotation, Mathf.SmoothStep(0f, 1f, t)));
+            }
+            else if (elapsed <= arcSeconds)
+                goal = Track.Sample(entryDistance - trackSpeed * elapsed);
+            else
+            {
+                float t = Mathf.Clamp01((elapsed - arcSeconds) / returnSeconds);
+                leavingCircle = t >= 0.99999f;
+                goal = leavingCircle ? Track.Center : ReturnToCenter(t);
+            }
+            goal.y = body.position.y;
+            commandedVelocity = body.linearVelocity = (goal - body.position) / dt;
+            if (step > 0 && commandedVelocity.sqrMagnitude > 0.001f)
+                body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(commandedVelocity), 1800f * dt));
         }
 
         void StepSteering(Vector3 forward, float forwardSpeed, float dt)
@@ -325,7 +414,8 @@ namespace BullFighting
             EndTaunt();
             slowedUntil = 0f;
             if (!Circling) return;
-            lap = null;
+            Circling = false;
+            leavingCircle = false;
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 

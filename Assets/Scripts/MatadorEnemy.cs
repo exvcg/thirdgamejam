@@ -6,7 +6,8 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
-        public enum Variant { Basic, Shotgun, Rear, Counter, Dart, Troupe }
+        public enum Variant { Basic, Shotgun, Rear, Counter, Confuse, Troupe, Joker }
+        MatadorZone zone;
         MatadorTroupe troupe;
         bool IsTroupe => Kind == Variant.Troupe;
         internal bool Scattered => IsTroupe && troupe.Scattered;
@@ -43,10 +44,9 @@ namespace BullFighting
         CapsuleCollider hitbox;
         MatadorModel model;
         MatadorDashStreaks streaks;
-        MatadorDart dart;
-        LineRenderer aimLine;
-        Vector3 dartOrigin, dartDirection;
-        bool aimingDart, dartInFlight;
+        const float DartSpread = 90f;
+        readonly MatadorDart[] darts = new MatadorDart[3];
+        bool aimingDart, dartsInFlight;
         MatadorShotgun shotgun;
         internal bool AimingShotgun { get; private set; }
         Vector2 arenaRadii, standardRadii;
@@ -68,15 +68,16 @@ namespace BullFighting
         float HopDuration => settings.hopInterval * 0.7f;
 
         internal void Initialize(MatadorTuning tuning, BullMotor player, MatadorModel visual, Vector2 radii, BullHitTuning hit,
-            MatadorShotgun weapon, MatadorDart projectile, LineRenderer dartAim)
+            MatadorShotgun weapon, Material dartColor, MatadorZone controlZone)
         {
             settings = tuning;
             hitSettings = hit;
             bull = player;
             model = visual;
             shotgun = weapon;
-            dart = projectile;
-            aimLine = dartAim;
+            zone = controlZone;
+            for (int i = 0; i < darts.Length; i++)
+                darts[i] = MatadorDart.Create(transform.parent, dartColor);
             standardRadii = arenaRadii = radii;
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
@@ -96,7 +97,8 @@ namespace BullFighting
             flipping = false;
             streaks.Stop();
             StopAiming();
-            dart.gameObject.SetActive(false);
+            ClearDarts();
+            zone.Clear();
             if (IsTroupe) troupe.Reset();
             gameObject.SetActive(false);
         }
@@ -110,7 +112,7 @@ namespace BullFighting
             position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
             if (atGate) position.z = transform.parent.position.z + arenaRadii.y - 2.5f;
             else if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
-            else if (variant == Variant.Shotgun || variant == Variant.Dart)
+            else if (variant == Variant.Shotgun || variant == Variant.Confuse || variant == Variant.Joker)
             {
                 float side = bull.Position.x < transform.parent.position.x ? 1f : -1f;
                 position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight, 0f);
@@ -141,11 +143,18 @@ namespace BullFighting
         {
             if (IsTroupe) troupe.Spawn();
             StopAiming();
-            dartInFlight = false;
-            dart.gameObject.SetActive(false);
+            zone.Clear();
+            ClearDarts();
             patternReadyAt = Time.fixedTime;
             nextTaunt = Time.fixedTime + settings.tauntInterval;
-            nextSpecial = Time.fixedTime + (Kind == Variant.Shotgun ? settings.shotgunInterval : Kind == Variant.Dart ? settings.dartInterval : settings.rearAppearInterval);
+            float interval = Kind switch
+            {
+                Variant.Shotgun => settings.shotgunInterval,
+                Variant.Confuse => settings.dartInterval,
+                Variant.Joker => settings.zoneInterval,
+                _ => settings.rearAppearInterval
+            };
+            nextSpecial = Time.fixedTime + interval;
             StartHopping(body.position);
         }
 
@@ -159,7 +168,8 @@ namespace BullFighting
             }
             streaks.Stop();
             StopAiming();
-            dart.gameObject.SetActive(false);
+            ClearDarts();
+            zone.Clear();
             if (IsTroupe)
             {
                 troupe.Reset();
@@ -203,9 +213,10 @@ namespace BullFighting
                 TickTroupe();
                 return;
             }
-            if (dartInFlight && !dart.gameObject.activeSelf)
+            if (Kind == Variant.Joker) zone.Tick();
+            if (dartsInFlight && !System.Array.Exists(darts, dart => dart.gameObject.activeSelf))
             {
-                dartInFlight = false;
+                dartsInFlight = false;
                 patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
             }
 
@@ -265,8 +276,8 @@ namespace BullFighting
                 if (Time.fixedTime >= fireAt)
                 {
                     StopAiming();
-                    dart.Launch(settings, dartOrigin, dartDirection, 2f * arenaRadii.magnitude);
-                    dartInFlight = true;
+                    foreach (var dart in darts) dart.Launch(settings, 2f * arenaRadii.magnitude);
+                    dartsInFlight = true;
                     nextSpecial = Time.fixedTime + settings.dartInterval;
                     nextHop = Time.fixedTime + settings.hopInterval;
                 }
@@ -296,7 +307,7 @@ namespace BullFighting
                 return;
             }
 
-            if (dartInFlight || (!capeDue && Time.fixedTime < patternReadyAt))
+            if (dartsInFlight || (!capeDue && Time.fixedTime < patternReadyAt))
             {
                 Hop();
                 return;
@@ -382,16 +393,33 @@ namespace BullFighting
             tauntEnds = Time.fixedTimeAsDouble + steps * Time.fixedDeltaTime;
         }
 
+        void ClearDarts()
+        {
+            dartsInFlight = false;
+            foreach (var dart in darts) dart.gameObject.SetActive(false);
+        }
+
         void StopAiming()
         {
             AimingShotgun = false;
             aimingDart = false;
-            aimLine.enabled = false;
+            foreach (var dart in darts) dart.HideAim();
             shotgun.Hide();
         }
 
         bool TryStartSpecial()
         {
+            if (Kind == Variant.Joker)
+            {
+                if (zone.Busy) return false;
+                body.position = to;
+                FaceBull(to);
+                zone.Throw(to + Vector3.up * 0.65f, MovementRadii, settings);
+                nextSpecial = Time.fixedTime + settings.zoneInterval;
+                patternReadyAt = Time.fixedTime + settings.zoneFlightSeconds + settings.patternRecoverySeconds;
+                nextHop = Time.fixedTime + settings.hopInterval;
+                return true;
+            }
             if (Kind == Variant.Shotgun)
             {
                 Vector3 offset = Vector3.ProjectOnPlane(bull.Position - to, Vector3.up);
@@ -408,7 +436,7 @@ namespace BullFighting
                 return true;
             }
 
-            if (Kind == Variant.Dart && !dart.gameObject.activeSelf)
+            if (Kind == Variant.Confuse && !dartsInFlight)
             {
                 // Aim during the windup so the player can move out of the line.
                 Vector3 target = bull.Position;
@@ -416,11 +444,11 @@ namespace BullFighting
                 Vector3 offset = target - origin;
                 if (offset.sqrMagnitude < settings.dartMinimumDistance * settings.dartMinimumDistance) return false;
 
-                dartDirection = offset.normalized;
-                dartOrigin = origin;
-                aimLine.SetPosition(0, origin);
-                aimLine.SetPosition(1, target);
-                aimLine.enabled = true;
+                for (int i = 0; i < darts.Length; i++)
+                {
+                    float angle = DartSpread * ((float)i / (darts.Length - 1) - 0.5f);
+                    darts[i].Aim(origin, Quaternion.AngleAxis(angle, Vector3.up) * offset);
+                }
                 body.MovePosition(to);
                 FaceBull(to);
                 fireAt = Time.fixedTime + settings.dartWindup;
@@ -589,7 +617,7 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
-            bull.ClearDartLock();
+            bull.ClearConfusion();
             if (bull.RageFull || bull.RushingCape || clearingCape) return;
             if (IsCounter && !bull.DashStep)
             {
@@ -668,7 +696,11 @@ namespace BullFighting
             StopAiming();
             if (IsTroupe) troupe.CancelSpin();
             else Health--;
-            if (Health == 0) dart.gameObject.SetActive(false);
+            if (Health == 0)
+            {
+                ClearDarts();
+                zone.Clear();
+            }
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
             flight = new MatadorFlight(hitSettings, body.position, center, direction, MovementRadii,

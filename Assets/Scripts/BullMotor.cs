@@ -85,9 +85,8 @@ namespace BullFighting
         float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
-        float turnLockedUntil;
-        int blockedTurnSide;
-        internal int BlockedTurnSide => Time.fixedTime < turnLockedUntil ? blockedTurnSide : 0;
+        float confusedUntil;
+        internal bool Confused => Time.fixedTime < confusedUntil;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -156,6 +155,19 @@ namespace BullFighting
             dashHitbox.radius = 0.75f;
         }
 
+        internal bool ControlsLocked { get; private set; }
+
+        internal void SetZoneLock(bool locked)
+        {
+            if (ControlsLocked == locked) return;
+            ControlsLocked = locked;
+            if (!locked) return;
+            CancelDash();
+            brakeHeld = false;
+            AimDirection = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+
         internal void CancelDash()
         {
             HoldingDash = false;
@@ -165,7 +177,7 @@ namespace BullFighting
 
         void Update()
         {
-            if (RageFull || Celebrating)
+            if (ControlsLocked || RageFull || Celebrating)
             {
                 CancelDash();
                 return;
@@ -235,16 +247,17 @@ namespace BullFighting
             }
             else if (keyboard != null)
             {
+                float inputSign = Confused ? -1f : 1f;
                 float x = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0)
                     - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
                 if (ShoulderView)
                 {
-                    SteerRelative(x);
+                    SteerRelative(x * inputSign);
                     return;
                 }
                 float z = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0)
                     - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
-                AimDirection = new Vector3(x, 0f, z).normalized;
+                AimDirection = new Vector3(x, 0f, z).normalized * inputSign;
             }
         }
 
@@ -499,7 +512,6 @@ namespace BullFighting
             // v = r * omega. Limit residual spin as well as new steering input.
             float limit = Mathf.Min(tuning.maxAngularSpeed,
                 Mathf.Max(0f, forwardSpeed) / Mathf.Max(0.1f, tuning.minTurnRadius));
-            if (angularSpeed * BlockedTurnSide > 0f) angularSpeed = 0f;
             body.angularVelocity = Vector3.up * Mathf.Clamp(angularSpeed, -limit, limit);
         }
 
@@ -555,7 +567,7 @@ namespace BullFighting
         void TryStartRecoil(Collision collision)
         {
             if (collision.rigidbody != null || collision.contactCount == 0) return;
-            ClearDartLock();
+            ClearConfusion();
             if (Celebrating) return;
             if (ProjectileRecoil)
             {
@@ -612,7 +624,8 @@ namespace BullFighting
         internal void ClearMatadorEffects()
         {
             EndTaunt();
-            ClearDartLock();
+            SetZoneLock(false);
+            ClearConfusion();
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -658,17 +671,9 @@ namespace BullFighting
             AddRage(rageGain);
         }
 
-        internal void ApplyDartLock(Vector3 contactOffset, Vector3 incoming, float seconds)
-        {
-            Vector3 right = body.rotation * Vector3.right;
-            float side = Vector3.Dot(right, contactOffset);
-            if (Mathf.Abs(side) < 0.001f) side = Vector3.Dot(right, -incoming);
-            blockedTurnSide = side < -0.0001f ? -1 : 1;
-            turnLockedUntil = Time.fixedTime + seconds;
-            if (body.angularVelocity.y * BlockedTurnSide > 0f) body.angularVelocity = Vector3.zero;
-        }
+        internal void ApplyConfusion(float seconds) => confusedUntil = Time.fixedTime + seconds;
 
-        internal void ClearDartLock() => turnLockedUntil = 0f;
+        internal void ClearConfusion() => confusedUntil = 0f;
 
         public void ResetBull(Vector3? startPosition = null, bool keepRage = false)
         {

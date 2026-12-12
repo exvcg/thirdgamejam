@@ -33,7 +33,11 @@ MonoBehaviour:
   dartInterval: 1
   dartMinimumDistance: 6
   dartWindup: 0.45
-  dartSpeed: 18
-  dartTurnLockSeconds: 5
+  dartSpeed: 27
+  confusionSeconds: 5
+  zoneInterval: 7
+  zoneFlightSeconds: 0.6
+  zoneRadius: 4
+  zoneDuration: 4
   rearAppearInterval: 5
   rearAppearDistance: 6

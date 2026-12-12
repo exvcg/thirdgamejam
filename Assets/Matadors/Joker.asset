@@ -10,8 +10,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: bd000c35b3ab4a46b91a371244e95900, type: 3}
-  m_Name: Dart
+  m_Name: Joker
   m_EditorClassIdentifier:
-  variant: 4
-  displayName: "라 비보라!"
+  variant: 6
+  displayName: "조커!"
   tuning: {fileID: 0}

@@ -19,5 +19,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 36991bf48c3e4951b9f3a90496edbe80, type: 2}
   - {fileID: 11400000, guid: 5712b97b7b7444e58f67818d1c4c9edf, type: 2}
   - {fileID: 11400000, guid: bed1e12c081f4d158668c80218d2b489, type: 2}
+  - {fileID: 11400000, guid: 5339f71b7b62415a93a9a18eb33e95fd, type: 2}
   victoryTitle: VICTORY!
   victorySeconds: 2.5

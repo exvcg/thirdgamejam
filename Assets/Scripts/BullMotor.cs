@@ -41,9 +41,7 @@ namespace BullFighting
         public Vector3 Velocity => body == null ? Vector3.zero : body.linearVelocity;
         public float Speed => Velocity.magnitude;
         public bool Recoiling => recoilRemaining > 0f;
-        bool brakeHeld;
         bool launchPending;
-        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Celebrating && !RageFull;
         public bool Dashing => HoldingDash || dashReleaseRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         SphereCollider dashHitbox;
@@ -189,7 +187,6 @@ namespace BullFighting
             ControlsLocked = locked;
             if (!locked) return;
             CancelDash();
-            brakeHeld = false;
             AimDirection = Vector3.zero;
             body.angularVelocity = Vector3.zero;
         }
@@ -217,10 +214,8 @@ namespace BullFighting
                 // A fresh dash lets the player break out of the turn for a back hit.
                 throwRemaining = 0f;
             }
-            brakeHeld = controlsEnabled && focused && keyboard != null &&
-                (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             if (!Provoked) AimDirection = Vector3.zero;
-            if (Braking || Recoiling || !controlsEnabled || !focused)
+            if (Recoiling || !controlsEnabled || !focused)
             {
                 CancelDash();
                 return;
@@ -273,7 +268,7 @@ namespace BullFighting
                 {
                     var delta = ray.GetPoint(distance) - origin;
                     delta.y = 0f;
-                    // The cursor specifies heading only, never a destination or an arrival brake.
+                    // The cursor specifies heading only.
                     if (delta.sqrMagnitude > tuning.mouseDeadZone * tuning.mouseDeadZone) AimDirection = delta.normalized;
                 }
             }
@@ -375,36 +370,26 @@ namespace BullFighting
                 direction.y = 0f;
                 AimDirection = direction.normalized;
             }
-            if (Braking)
+            Vector3 forward = body.rotation * Vector3.forward;
+            if (Recoiling)
             {
                 body.angularVelocity = Vector3.zero;
-                commandedVelocity = Vector3.MoveTowards(body.linearVelocity, Vector3.zero,
-                    tuning.brakeDeceleration * dt);
-                launchPending = commandedVelocity.sqrMagnitude < 0.0001f;
+                commandedVelocity = StepRecoil(dt);
             }
             else
             {
-                Vector3 forward = body.rotation * Vector3.forward;
-                if (Recoiling)
+                commandedVelocity = StepDrive(forward, dt);
+                if (DashStep)
                 {
-                    body.angularVelocity = Vector3.zero;
-                    commandedVelocity = StepRecoil(dt);
+                    // Without steering, dash straight ahead even if wall recoil is still carrying us backward.
+                    dashDirection = AimDirection != Vector3.zero && commandedVelocity.sqrMagnitude > 0.0001f
+                        ? commandedVelocity.normalized : forward;
+                    commandedVelocity = dashDirection * Mathf.Max(StepDash(dt), dashSpeedFloor);
                 }
-                else
-                {
-                    commandedVelocity = StepDrive(forward, dt);
-                    if (DashStep)
-                    {
-                        // Without steering, dash straight ahead even if wall recoil is still carrying us backward.
-                        dashDirection = AimDirection != Vector3.zero && commandedVelocity.sqrMagnitude > 0.0001f
-                            ? commandedVelocity.normalized : forward;
-                        commandedVelocity = dashDirection * Mathf.Max(StepDash(dt), dashSpeedFloor);
-                    }
-                    // Only spend distance actually travelled, and stop turning if drive reverses.
-                    float forwardSpeed = Mathf.Min(Vector3.Dot(displacement, forward) / dt,
-                        Vector3.Dot(commandedVelocity, forward));
-                    StepSteering(forward, forwardSpeed, dt);
-                }
+                // Only spend distance actually travelled, and stop turning if drive reverses.
+                float forwardSpeed = Mathf.Min(Vector3.Dot(displacement, forward) / dt,
+                    Vector3.Dot(commandedVelocity, forward));
+                StepSteering(forward, forwardSpeed, dt);
             }
             body.linearVelocity = commandedVelocity;
         }
@@ -442,7 +427,6 @@ namespace BullFighting
             finalTarget = target;
             CancelDash();
             chargeAge = recoilRemaining = 0f;
-            brakeHeld = false;
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
         }
@@ -499,7 +483,7 @@ namespace BullFighting
 
         void StopForCelebration()
         {
-            brakeHeld = launchPending = false;
+            launchPending = false;
             CancelDash();
             recoilRemaining = 0f;
             AimDirection = Vector3.zero;
@@ -770,7 +754,6 @@ namespace BullFighting
             ClearMatadorEffects();
             finalTarget = null;
             DefeatContact = GameOver = false;
-            brakeHeld = false;
             launchPending = true;
             if (!keepRage) rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             recoilRemaining = 0f;

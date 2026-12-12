@@ -69,7 +69,7 @@ namespace BullFighting
         BullMotor motor;
         BullHoofDust dust;
         ArenaAudio sound;
-        bool wasDashing, wasBraking;
+        bool wasDashing;
         readonly List<Transform> legs = new List<Transform>();
         float walkPhase;
         float walkWeight;
@@ -82,7 +82,6 @@ namespace BullFighting
         bool redEyes;
         Vector3 previousPosition;
         float previousYaw, rearOffset;
-        float brakePose;
         BullTauntMark tauntMark;
         Camera arenaCamera;
         float originalFov, originalNearClip, headYaw;
@@ -408,7 +407,7 @@ namespace BullFighting
         void ResetAudio()
         {
             sound?.StopEffects();
-            wasDashing = wasBraking = false;
+            wasDashing = false;
         }
 
         void ClearHit()
@@ -457,7 +456,7 @@ namespace BullFighting
         {
             arenaCamera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(
                 Mathf.Tan(32.5f * Mathf.Deg2Rad) * (1f - FocusZoomReduction * dashFocus.Strength));
-            // Follow the interpolated body so head turns and braking don't shake the view.
+            // Follow the interpolated body so head turns don't shake the view.
             var bull = motor.transform;
             var position = bull.TransformPoint(1.05f, 1.85f, -3.2f);
             var local = transform.InverseTransformPoint(position);
@@ -549,16 +548,18 @@ namespace BullFighting
             var keyboard = Keyboard.current;
             if (entrance != null)
             {
-                if (keyboard != null && (keyboard.escapeKey.wasPressedThisFrame || keyboard.rKey.wasPressedThisFrame))
+                if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
                 {
                     FinishEntrance();
                     FollowBull(true);
                 }
                 return;
             }
+            bool restartRequested = keyboard != null &&
+                (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame);
             if (victory != null)
             {
-                if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
+                if (restartRequested)
                 {
                     if (practiceDummy) ResetRun();
                     else StartStage(sequence ? sequence.FindStage(0) : -1, true);
@@ -567,16 +568,11 @@ namespace BullFighting
             }
             if (motor.RageFull)
             {
-                if (motor.GameOver && keyboard != null && keyboard.rKey.wasPressedThisFrame)
+                if (motor.GameOver && restartRequested)
                 {
                     if (practiceDummy) ResetRun();
                     else StartStage(stageIndex, opening: !sequence || stageIndex == sequence.FindStage(0), retry: true);
                 }
-                return;
-            }
-            if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
-            {
-                ResetRun();
                 return;
             }
             if (Stage && Defeated(matador) && (!Twins || Defeated(twin)) && !motor.Celebrating)
@@ -675,7 +671,6 @@ namespace BullFighting
             foreach (var panel in activeArena.fence) panel.gameObject.SetActive(true);
             RestoreWalls();
             if (DummyActive) practiceDummy.ResetDummy();
-            brakePose = 0f;
             airborne = false;
             walkPhase = walkWeight = 0f;
             Vector3? start = null;
@@ -923,17 +918,14 @@ namespace BullFighting
             airborne = liftOff > 0f;
             bullVisual.localPosition = offset;
             bullVisual.localRotation = pose;
-            float brace = motor.Braking ? Mathf.Clamp01(motor.Speed / 5f) : 0f;
             float drift = motor.Drift;
-            brakePose = Mathf.MoveTowards(brakePose, brace, Time.deltaTime * (brace > brakePose ? 14f : 4f));
             // Straighten the shoulders as the bull turns to face the center.
             float groundTime = motor.TimeSinceLanding;
             float compression = Mathf.Sin(Mathf.PI * Mathf.Clamp01(groundTime / 0.16f));
             float bank = Mathf.SmoothStep(0f, 1f, groundTime / 0.13f) * (1f - motor.TurnProgress);
-            float braceWeight = Mathf.Max(brakePose, drift);
-            torso.localRotation = Quaternion.Euler(10f * braceWeight + 8f * compression, 0f, -12f * bank);
-            torso.localPosition = new Vector3(0.12f * bank, -0.065f * braceWeight - 0.09f * compression, 0.08f * braceWeight);
-            float speed = motor.Braking || motor.Recoiling ? 0f : motor.Speed;
+            torso.localRotation = Quaternion.Euler(10f * drift + 8f * compression, 0f, -12f * bank);
+            torso.localPosition = new Vector3(0.12f * bank, -0.065f * drift - 0.09f * compression, 0.08f * drift);
+            float speed = motor.Recoiling ? 0f : motor.Speed;
             float run = Mathf.InverseLerp(0f, 13f, speed);
             float target = Mathf.InverseLerp(0.15f, 1.2f, speed);
             walkWeight = Mathf.MoveTowards(walkWeight, target, Time.deltaTime * 10f);
@@ -958,19 +950,17 @@ namespace BullFighting
                 leg.localPosition = position;
                 float braceAngle = position.z > 0f ? -26f : 12f;
                 float tuck = (i % 2 == 0 ? -28f : 28f) * liftOff;
-                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * braceWeight + tuck, 0f, 16f * rock);
+                leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * drift + tuck, 0f, 16f * rock);
             }
             int pair = (int)walkPhase;
             if (Time.timeScale > 0f && !airborne && motor.HoopFlip <= 0f && !motor.Recoiling)
             {
                 if (motor.Dashing && !wasDashing) sound.Play(ArenaCue.Dash);
-                if (motor.Braking && !wasBraking && motor.Speed > 1f) sound.Play(ArenaCue.Brake);
                 if (landed) sound.Play(ArenaCue.Fall, 0.65f);
                 else if (pair != previousPair && speed > 0f)
                     sound.Play(ArenaCue.Hoof, Mathf.Lerp(0.32f, 0.5f, run), pair == 0 ? 0.96f : 1.03f);
             }
             wasDashing = motor.Dashing;
-            wasBraking = motor.Braking;
             if (landed) dust.Stamp(1 - pair);
             dust.Tick(Time.deltaTime, landed || (pair != previousPair && speed > 0f) ? pair : -1, airborne);
         }
@@ -1181,18 +1171,40 @@ namespace BullFighting
             }
             DrawShotgunWarning();
             DrawRage();
-            string opponent = Stage ? $"Stage {stageIndex + 1}/{sequence.stages.Length}   |   {Stage.displayName}"
-                : DummyActive ? "Practice Dummy" : "엘 노바토";
-            if (matador && matador.RestRemaining > 0f) opponent += $"   BACK {matador.RestRemaining:0.0}s";
-            string bullStatus = motor.HornsHeld ? (motor.TurnPrimed ? "   |   TURN READY" : "   |   TURN CLOCKWISE") :
-                motor.Provoked ? "   |   TAUNT" :
-                motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "";
-            if (motor.ControlsLocked) bullStatus += "   |   CONTROLS LOCKED";
-            string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard
-                ? (motor.ShoulderView ? "A/D or Left/Right" : "WASD / arrows") : "Cursor";
-            hudStyle ??= new GUIStyle(GUI.skin.box) { font = hudFont ? hudFont : GUI.skin.font, fontSize = 14 };
-            GUI.Box(new Rect(18f, 14f, Mathf.Min(820f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{bullStatus}\n{steeringKeys}: steer   |   Space: dash (+{BullMotor.DashReleaseSeconds}s)   |   Shift: brake   |   R: reset", hudStyle);
+            DrawControlHints();
+        }
+
+        void DrawControlHints()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            float scale = Mathf.Min(Screen.width / 308f, Mathf.Clamp(Screen.height / 900f, 0.83f, 1.7f));
+            var panel = new Rect(Screen.width - 294f * scale, 14f * scale, 280f * scale, 74f * scale);
+            Fill(panel, new Color32(0, 0, 0, 155));
+            hudStyle ??= new GUIStyle
+            {
+                font = hudFont ? hudFont : GUI.skin.font,
+                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft,
+                padding = new RectOffset(), wordWrap = false,
+                normal = { textColor = Color.white },
+                hover = { textColor = Color.white }
+            };
+            hudStyle.fontSize = Mathf.RoundToInt(19f * scale);
+            string steering = motor.mode == BullMotor.ControlMode.Mouse ? "마우스 커서 방향"
+                : motor.ShoulderView ? "A/D 또는 좌우 방향키" : "WASD 또는 방향키";
+            panel.xMin += 16f * scale;
+            string text = $"조향    {steering}\n대시    Space 길게 누르기";
+            var previous = GUI.color;
+            GUI.color = Color.black;
+            float edge = Mathf.Max(1f, Mathf.Round(scale));
+            void Outline(float x, float y) =>
+                GUI.Label(new Rect(panel.x + x, panel.y + y, panel.width, panel.height), text, hudStyle);
+            Outline(-edge, 0f);
+            Outline(edge, 0f);
+            Outline(0f, -edge);
+            Outline(0f, edge);
+            GUI.color = Color.white;
+            GUI.Label(panel, text, hudStyle);
+            GUI.color = previous;
         }
 
         void OnBullTrigger(Collider other)

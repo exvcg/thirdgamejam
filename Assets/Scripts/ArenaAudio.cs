@@ -5,7 +5,7 @@ namespace BullFighting
     // Each cue maps to a SoundClip asset in Resources/ArenaSounds.
     enum ArenaCue
     {
-        GateOpen, Hoof, Snort, Cape, Dash, Brake, Hit, Wall, Fence, Debris, Cheer,
+        GateOpen, Hoof, Snort, Cape, Dash, Hit, Wall, Fence, Debris, Cheer,
         Strike, Fall, Victory, Defeat, DashBoom
     }
 

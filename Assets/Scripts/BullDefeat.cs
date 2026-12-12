@@ -66,7 +66,7 @@ namespace BullFighting
             strip = AddGraphic<Image>("Restart strip");
             prompt = AddGraphic<Text>("Restart");
             prompt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            prompt.text = "Press R to restart";
+            prompt.text = "Press Enter to restart";
             foreach (var label in new[] { title, prompt })
             {
                 label.fontStyle = FontStyle.Bold;

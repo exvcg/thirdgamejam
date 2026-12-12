@@ -103,7 +103,7 @@ namespace BullFighting
                 replay.fontStyle = FontStyle.Bold;
                 replay.alignment = TextAnchor.MiddleCenter;
                 replay.color = new Color32(255, 224, 155, 255);
-                replay.text = "R    /    PLAY AGAIN";
+                replay.text = "ENTER  /  PLAY AGAIN";
             }
             var bar = (RectTransform)replay.transform.parent;
             bar.sizeDelta = replay.rectTransform.sizeDelta = new Vector2(size * 1.5f, size * 0.22f);

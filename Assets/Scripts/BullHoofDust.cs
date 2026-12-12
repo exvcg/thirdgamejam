@@ -21,8 +21,6 @@ namespace BullFighting
         bool scraping;
         float dustDistance;
         Vector3 lastPosition;
-        float distanceToStep;
-        bool wasBraking;
 
         public BullHoofDust(BullMotor motor)
         {
@@ -302,36 +300,23 @@ namespace BullFighting
             if (dt > 0f) TickDash((motor.Dashing || motor.DashStep) && !airborne && !motor.Recoiling, motor.transform);
             if (airborne || sliding) return;
             float speed = motor.Speed;
-            if (motor.Braking && !wasBraking) distanceToStep = 0f;
-            wasBraking = motor.Braking;
-            if (dt <= 0f || speed < 0.35f) return;
-            if (motor.Braking)
-            {
-                distanceToStep -= speed * dt;
-                if (distanceToStep > 0f) return;
-                distanceToStep = Mathf.Max(0f, distanceToStep + 0.32f);
-            }
-            else if (landedPair < 0) return;
+            if (dt <= 0f || speed < 0.35f || landedPair < 0) return;
 
             float ratio = speed / Mathf.Max(0.1f, motor.MaxSpeed);
-            var system = motor.Braking || motor.Dashing || ratio >= 0.8f ? strong : ratio >= 0.3f ? medium : weak;
+            var system = motor.Dashing || ratio >= 0.8f ? strong : ratio >= 0.3f ? medium : weak;
             int count = Mathf.RoundToInt(system.emission.GetBurst(0).count.constantMax);
             for (int i = 0; i < 2; i++)
             {
-                // Both front hooves dig in together during a skid.
-                var foot = feet[motor.Braking ? 1 - i : landedPair, i];
+                var foot = feet[landedPair, i];
                 var position = foot.TransformPoint(new Vector3(0f, -0.5f, 0f));
-                if (!motor.Braking)
+                var point = position;
+                point.y = motor.Track.Center.y - 0.012f;
+                prints.Emit(new ParticleSystem.EmitParams
                 {
-                    var point = position;
-                    point.y = motor.Track.Center.y - 0.012f;
-                    prints.Emit(new ParticleSystem.EmitParams
-                    {
-                        position = point,
-                        rotation = foot.eulerAngles.y,
-                        startSize = landedPair != i ? 0.42f : 0.37f
-                    }, 1);
-                }
+                    position = point,
+                    rotation = foot.eulerAngles.y,
+                    startSize = landedPair != i ? 0.42f : 0.37f
+                }, 1);
                 var outward = motor.transform.right * (i == 0 ? -1f : 1f);
                 var direction = outward - motor.Velocity.normalized * 0.75f;
                 system.transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction));
@@ -366,8 +351,6 @@ namespace BullFighting
             strong.Clear();
             grains.Clear();
             scattering = false;
-            wasBraking = false;
-            distanceToStep = 0f;
         }
 
         public void Dispose()

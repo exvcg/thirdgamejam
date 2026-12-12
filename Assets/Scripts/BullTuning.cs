@@ -8,7 +8,6 @@ namespace BullFighting
         [Header("Drive")]
         [Range(0, 13)] public float launchSpeed = 7.5f;
         [Range(5, 40)] public float acceleration = 9.75f;
-        [Range(10, 80)] public float brakeDeceleration = 36f;
         [Range(4, 22)] public float maxSpeed = 19.5f;
         [Range(0.1f, 4)] public float forwardFriction = 0.8f;
         [Range(0.2f, 12)] public float lateralFriction = 2.5f;

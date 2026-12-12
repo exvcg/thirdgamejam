@@ -22,6 +22,7 @@ namespace BullFighting
         [Min(1)] public float maxRage = 300f;
         [Min(0)] public float ragePerMovingSecond = 1f;
         [Min(0)] public float ragePerDash = 10f;
+        [Min(0)] public float ragePerWallHit = 30f;
         [Min(0)] public float rageReductionPerHit = 50f;
         [Min(1)] public float stage2Rage = 150f;
         [Min(1)] public float stage3Rage = 200f;

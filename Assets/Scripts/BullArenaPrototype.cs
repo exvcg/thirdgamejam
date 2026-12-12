@@ -139,6 +139,7 @@ namespace BullFighting
             bull.AddComponent<Rigidbody>();
             motor = bull.AddComponent<BullMotor>();
             motor.WallHit += OnWallHit;
+            motor.RageChanged += ShowRageChange;
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
             motor.tuning = runtimeTuning;
             motor.Track = new BullTrack(transform.position, track);
@@ -444,6 +445,7 @@ namespace BullFighting
             airborne = false;
             walkPhase = walkWeight = 0f;
             motor.ResetBull();
+            ragePopups.Clear();
             rageVignette.Reset(motor.RageStage);
             ResetRearHeading();
             tauntMark.gameObject.SetActive(false);
@@ -625,8 +627,58 @@ namespace BullFighting
             GUI.color = previous;
         }
 
+        const float PopupSeconds = 0.9f;
+        readonly List<(float start, string text, Color color)> ragePopups = new();
+        GUIStyle popupStyle;
+
+        void ShowRageChange(int delta)
+        {
+            if (entrance != null || !isActiveAndEnabled) return;
+            ragePopups.Add((Time.unscaledTime, delta.ToString("+0;-0"),
+                delta > 0 ? new Color(1f, 0.16f, 0.12f) : Color.white));
+        }
+
+        void DrawRageChanges()
+        {
+            if (Event.current.type != EventType.Repaint || ragePopups.Count == 0) return;
+            float now = Time.unscaledTime;
+            while (ragePopups.Count > 0 && now - ragePopups[0].start >= PopupSeconds)
+                ragePopups.RemoveAt(0);
+            if (ragePopups.Count == 0) return;
+
+            var anchor = arenaCamera.WorldToScreenPoint(bullVisual.position + Vector3.up * 0.6f);
+            if (anchor.z <= 0f) return;
+            float scale = Mathf.Clamp(Screen.height / 900f, 0.75f, 1.5f);
+            popupStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = Color.white }, padding = new RectOffset()
+            };
+            float offset = Screen.height * 0.85f / (2f * arenaCamera.orthographicSize);
+            float x = Mathf.Min(anchor.x + offset, Screen.width - 110f - 80f * scale);
+            float baseline = Screen.height - anchor.y;
+            float nextY = Screen.height;
+            Color previous = GUI.color;
+            for (int i = ragePopups.Count - 1; i >= 0; i--)
+            {
+                var popup = ragePopups[i];
+                float t = (now - popup.start) / PopupSeconds;
+                float alpha = Mathf.Clamp01((1f - t) * 3f);
+                float y = Mathf.Min(nextY, baseline - scale * (32f + 60f * t));
+                nextY = y - 32f * scale;
+                popupStyle.fontSize = Mathf.RoundToInt(scale * (26f + 6f * Mathf.Max(0f, 1f - t * 5f)));
+                var rect = new Rect(x, y, 80f * scale, 40f * scale);
+                GUI.color = new Color(0f, 0f, 0f, 0.9f * alpha);
+                GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), popup.text, popupStyle);
+                GUI.color = new Color(popup.color.r, popup.color.g, popup.color.b, alpha);
+                GUI.Label(rect, popup.text, popupStyle);
+            }
+            GUI.color = previous;
+        }
+
         void DrawRage()
         {
+            DrawRageChanges();
             rageLabel ??= new GUIStyle(GUI.skin.label)
             {
                 alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold,
@@ -1037,7 +1089,11 @@ namespace BullFighting
         {
             rageVignette?.Dispose();
             if (headMesh) Destroy(headMesh);
-            if (motor) motor.WallHit -= OnWallHit;
+            if (motor)
+            {
+                motor.WallHit -= OnWallHit;
+                motor.RageChanged -= ShowRageChange;
+            }
             matadorModel?.Dispose();
             if (runtimeTuning) Destroy(runtimeTuning);
             if (fallbackMatadorTuning) Destroy(fallbackMatadorTuning);

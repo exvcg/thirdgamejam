@@ -26,6 +26,7 @@ MonoBehaviour:
   maxRage: 300
   ragePerMovingSecond: 1
   ragePerDash: 10
+  ragePerWallHit: 30
   rageReductionPerHit: 50
   stage2Rage: 150
   stage3Rage: 200

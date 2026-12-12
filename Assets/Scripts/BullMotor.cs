@@ -8,6 +8,7 @@ namespace BullFighting
     {
         public enum ControlMode { Mouse, Keyboard }
         public event System.Action<Vector3> WallHit;
+        public event System.Action<int> RageChanged;
         public ControlMode mode = ControlMode.Keyboard;
         public bool controlsEnabled = true;
         public BullTuning tuning;
@@ -73,7 +74,11 @@ namespace BullFighting
 
         void AddRage(float amount)
         {
+            // Match the whole points shown on the gauge, including partial gains at the cap.
+            int before = Mathf.FloorToInt(Rage);
             rage = System.Math.Clamp(rage + amount, 0d, tuning.maxRage);
+            int delta = Mathf.FloorToInt(Rage) - before;
+            if (delta != 0) RageChanged?.Invoke(delta);
         }
 
         public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
@@ -439,6 +444,7 @@ namespace BullFighting
                 float distanceScale = (2f + dt) / (1.5f + dt);
                 recoilVelocity = -commandedVelocity.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
                 recoilDuration = recoilRemaining = tuning.recoilSeconds;
+                AddRage(tuning.ragePerWallHit);
                 WallHit?.Invoke(contact.point);
                 return;
             }

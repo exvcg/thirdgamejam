@@ -27,7 +27,7 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !tuning || !other.attachedRigidbody ||
-                !other.attachedRigidbody.TryGetComponent<BullMotor>(out var bull) || !bull.DashStep) return;
+                !other.attachedRigidbody.TryGetComponent<BullMotor>(out var bull) || bull.RageFull || !bull.DashStep) return;
 
             var center = transform.parent.position + Vector3.up * 0.9f;
             flight = new MatadorFlight(tuning, transform.position + Vector3.up * 0.9f,
@@ -52,8 +52,19 @@ namespace BullFighting
 
         public void ResetDummy()
         {
-            flight = null;
             transform.position = spawn;
+            Settle();
+        }
+
+        internal Collider StandForFinalCharge()
+        {
+            Settle();
+            return GetComponent<CapsuleCollider>();
+        }
+
+        void Settle()
+        {
+            flight = null;
             model.localPosition = Vector3.up * 0.9f;
             model.localRotation = Quaternion.identity;
             shadow.localScale = new Vector3(0.95f, 0.01f, 0.65f);

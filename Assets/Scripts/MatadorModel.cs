@@ -13,7 +13,7 @@ namespace BullFighting
         readonly Mesh cloth = new Mesh { name = "Matador cape" };
         readonly Vector3[] vertices = new Vector3[2 * FaceSize];
         readonly Transform[] arms = new Transform[2], legs = new Transform[2];
-        readonly Transform grip;
+        readonly Transform[] hands = new Transform[2];
 
         public MatadorModel(BullArenaPrototype arena, Transform parent, Material ivory, Material dark, Material red)
         {
@@ -56,8 +56,7 @@ namespace BullFighting
                     new Vector3(0.164f, 0.353f, 0.175f)).localRotation = Quaternion.Euler(19f, 0f, 0f);
                 Oval("Epaulette", arm, gold, Vector3.zero, new Vector3(0.212f, 0.148f, 0.225f));
                 Oval("Cuff", arm, gold, new Vector3(0f, -0.25f, -0.081f), new Vector3(0.152f, 0.086f, 0.154f));
-                var hand = Oval("Hand", arm, skin, new Vector3(0f, -0.31f, -0.105f), Vector3.one * 0.148f);
-                if (i == 0) grip = hand;
+                hands[i] = Oval("Hand", arm, skin, new Vector3(0f, -0.31f, -0.105f), Vector3.one * 0.148f);
 
                 var leg = legs[i] = Joint("Hip", Root, new Vector3(s * 0.11f, -0.262f, 0f));
                 Oval("Breeches", leg, dark, new Vector3(0f, -0.135f, 0f), new Vector3(0.214f, 0.421f, 0.253f));
@@ -117,7 +116,31 @@ namespace BullFighting
             legs[1].localRotation = Quaternion.Euler(37f * leap, 12f, 10f);
             arms[0].localRotation = Quaternion.Euler(0f, 0f, -99f + 29f * leap - 23f * flourish);
             arms[1].localRotation = Quaternion.Euler(0f, 43f, 25f + 71f * leap + 12f * flourish);
-            Cape.transform.localPosition = Root.InverseTransformPoint(grip.position);
+            DrapeCape(leap, flourish);
+        }
+
+        public Vector3 StrikePose(float lift, float thrust)
+        {
+            legs[0].localRotation = Quaternion.Euler(-25f * thrust, 0f, -24f);
+            legs[1].localRotation = Quaternion.Euler(16f * thrust, 0f, 20f);
+            arms[0].localRotation = Quaternion.Euler(0f, 0f, -110f - 34f * lift + 52f * thrust);
+            arms[1].localRotation = Quaternion.Euler(0f, 0f, 45f + 42f * thrust);
+            return hands[0].position;
+        }
+
+        public void WaveCape(float time, float raise)
+        {
+            float phase = time * 5.6f;
+            legs[0].localRotation = Quaternion.Euler(0f, -14f, -15f);
+            legs[1].localRotation = Quaternion.Euler(0f, 12f, 10f);
+            arms[0].localRotation = Quaternion.Euler(0f, 0f, -76f + 51f * raise);
+            arms[1].localRotation = Quaternion.Euler(0f, 0f, 35f + raise * (82f + 18f * Mathf.Sin(phase)));
+            DrapeCape(0f, raise, true, phase);
+        }
+
+        void DrapeCape(float leap, float flourish, bool waving = false, float phase = 0f)
+        {
+            Cape.transform.position = hands[waving ? 1 : 0].position;
 
             // The outer edge lags the grip in flight, then fans out as the matador lands.
             float trail = leap * (1f - 0.6f * flourish);
@@ -126,11 +149,13 @@ namespace BullFighting
             {
                 float u = (float)x / Columns, v = (float)y / Rows;
                 float wave = Mathf.Sin(5f * Mathf.PI * u - 1.3f * v - 2.3f * flourish) * (u + v) * 0.055f;
+                float sway = waving ? Mathf.Sin(phase - 3.5f * u - 1.6f * v) * (u + v) * 0.5f : 0f;
+                float span = u * (1.03f + 0.1f * flourish - 0.45f * trail) - 0.11f * v;
                 int i = y * (Columns + 1) + x;
                 vertices[i] = vertices[i + FaceSize] = new Vector3(
-                    -u * (1.03f + 0.1f * flourish - 0.45f * trail) + 0.11f * v,
-                    0.36f * u - v * (0.83f + 0.18f * flourish - 0.2f * trail) + wave * v,
-                    0.12f * u - 0.51f * v + trail * (u + 0.38f * v) + wave);
+                    waving ? span + 0.12f * sway : -span,
+                    0.36f * u - v * (0.83f + 0.18f * flourish - 0.2f * trail) + wave * v + 0.34f * sway,
+                    0.12f * u - 0.51f * v + trail * (u + 0.38f * v) + wave + 0.32f * sway);
             }
             cloth.vertices = vertices;
             cloth.RecalculateNormals();

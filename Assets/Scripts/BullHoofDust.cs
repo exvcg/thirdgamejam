@@ -220,7 +220,7 @@ namespace BullFighting
             }
         }
 
-        void TickDash(bool active)
+        public void TickDash(bool active, Transform runner)
         {
             if (!active)
             {
@@ -228,9 +228,9 @@ namespace BullFighting
                 return;
             }
 
-            var forward = motor.DashStep ? motor.DashDirection : motor.transform.forward;
+            var forward = motor.DashStep ? motor.DashDirection : runner.forward;
             var right = Vector3.Cross(Vector3.up, forward);
-            var point = motor.transform.position - forward * 0.65f;
+            var point = runner.position - forward * 0.65f;
             point.y = motor.Track.Center.y + 0.06f;
             if (!scattering)
             {
@@ -250,6 +250,12 @@ namespace BullFighting
                 lastDashPoint += step;
                 ScatterSand(lastDashPoint, forward, right, false);
             }
+        }
+
+        public void Burst(Vector3 point, Vector3 forward)
+        {
+            point.y = motor.Track.Center.y + 0.06f;
+            ScatterSand(point, forward, Vector3.Cross(Vector3.up, forward), true);
         }
 
         void ScatterSand(Vector3 point, Vector3 forward, Vector3 right, bool launch)
@@ -293,7 +299,7 @@ namespace BullFighting
         {
             bool sliding = motor.Recoiling || motor.Drift > 0.35f;
             TickGrooves(sliding && !airborne);
-            if (dt > 0f) TickDash((motor.Dashing || motor.DashStep) && !airborne && !motor.Recoiling);
+            if (dt > 0f) TickDash((motor.Dashing || motor.DashStep) && !airborne && !motor.Recoiling, motor.transform);
             if (airborne || sliding) return;
             float speed = motor.Speed;
             if (motor.Braking && !wasBraking) distanceToStep = 0f;

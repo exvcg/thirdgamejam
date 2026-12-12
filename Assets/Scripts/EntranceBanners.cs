@@ -13,6 +13,8 @@ namespace BullFighting
         readonly Text caption;
         readonly RectTransform[] diamonds = new RectTransform[2];
         readonly Font nameFont, startFont;
+        Text replay;
+        Material rush;
 
         public EntranceBanners(Camera camera)
         {
@@ -55,6 +57,21 @@ namespace BullFighting
 
         public void Hide() => sash.gameObject.SetActive(false);
 
+        public void DrawRush(float travel)
+        {
+            if (!rush)
+            {
+                rush = new Material(Resources.Load<Shader>("VictoryRush"));
+                var rays = Graphic<RawImage>("Charge", canvas.transform);
+                rays.material = rush;
+                rays.rectTransform.SetAsFirstSibling();
+                rays.rectTransform.anchorMin = Vector2.zero;
+                rays.rectTransform.anchorMax = Vector2.one;
+                rays.rectTransform.sizeDelta = Vector2.zero;
+            }
+            rush.SetFloat("_Travel", travel);
+        }
+
         public void DrawName(string bossName, float progress)
         {
             string name = string.IsNullOrWhiteSpace(bossName) ? "EL DIESTRO!" : bossName;
@@ -75,9 +92,28 @@ namespace BullFighting
         {
             float width = canvas.worldCamera.pixelWidth;
             float height = canvas.worldCamera.pixelHeight;
-            Draw(string.IsNullOrWhiteSpace(title) ? "VICTORY!" : title, nameFont,
-                Vector2.up * (height * 0.27f), width * 1.12f, Mathf.Min(height * 0.24f, width * 0.2f),
-                0f, Mathf.Clamp01((progress - 0.2f) * 2f) * 0.6f);
+            float size = Mathf.Min(height * 0.26f, width * 0.24f);
+            if (string.IsNullOrWhiteSpace(title)) title = "CLEAR!";
+            Draw(title, title == "CLEAR!" ? startFont : nameFont, Vector2.down * (height * 0.28f),
+                width * 1.12f, size * Mathf.SmoothStep(1.14f, 1f, progress * 5f), 0f, 0.27f + progress * 0.19f);
+
+            if (progress < 0.75f) return;
+            if (!replay)
+            {
+                var strip = Graphic<Image>("Restart strip", canvas.transform);
+                strip.color = Ink;
+                replay = Graphic<Text>("Restart", strip.transform);
+                replay.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                replay.fontStyle = FontStyle.Bold;
+                replay.alignment = TextAnchor.MiddleCenter;
+                replay.color = new Color32(255, 224, 155, 255);
+                replay.text = "R    /    PLAY AGAIN";
+            }
+            var bar = (RectTransform)replay.transform.parent;
+            bar.sizeDelta = replay.rectTransform.sizeDelta = new Vector2(size * 1.5f, size * 0.22f);
+            replay.fontSize = Mathf.RoundToInt(size * 0.105f);
+            bar.anchoredPosition = Vector2.down * Mathf.SmoothStep(height * 0.55f, height * 0.28f + size * 0.56f,
+                Mathf.InverseLerp(0.75f, 1f, progress));
         }
 
         public void DrawStart(float progress)
@@ -155,6 +191,7 @@ namespace BullFighting
 
         public void Dispose()
         {
+            if (rush) Object.Destroy(rush);
             if (sash) Object.Destroy(sash.texture);
             if (canvas) Object.Destroy(canvas.gameObject);
             if (nameFont) Object.Destroy(nameFont);

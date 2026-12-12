@@ -56,7 +56,7 @@ namespace BullFighting
             breath.Play();
         }
 
-        public void Tick(bool redEyes, float windStrength, float dt)
+        public void Tick(bool redEyes, float windStrength, float dt, bool emitBreath = true)
         {
             wind.Tick(windStrength, dt);
             if (redEyes != angry)
@@ -72,6 +72,7 @@ namespace BullFighting
                 right.Tick(head, dt);
             }
 
+            if (!emitBreath) return;
             nextBreath -= dt;
             if (nextBreath > 0f) return;
             nextBreath = angry ? 0.72f : 1.65f;

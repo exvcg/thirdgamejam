@@ -6,8 +6,9 @@ namespace BullFighting
     public sealed class MatadorSequence : ScriptableObject
     {
         public MatadorDefinition[] stages = System.Array.Empty<MatadorDefinition>();
-        public string victoryTitle = "VICTORY!";
-        [Min(0.1f)] public float victorySeconds = 2.5f;
+        public string victoryTitle = "CLEAR!";
+        [Tooltip("Duration of the full victory lap, in seconds.")]
+        [Min(1f)] public float victorySeconds = 2.5f;
 
         public int FindStage(int start, MatadorEnemy.Variant? variant = null)
         {

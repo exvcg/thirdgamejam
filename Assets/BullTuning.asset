@@ -12,10 +12,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a97584f4d72141aabc224a301187ba43, type: 3}
   m_Name: BullTuning
   m_EditorClassIdentifier: 
-  launchSpeed: 5
-  acceleration: 6.5
+  launchSpeed: 7.5
+  acceleration: 9.75
   brakeDeceleration: 36
-  maxSpeed: 13
+  maxSpeed: 19.5
   forwardFriction: 0.8
   lateralFriction: 7.2
   dashSeconds: 0.26
@@ -29,8 +29,8 @@ MonoBehaviour:
   rageReductionPerHit: 50
   stage2Rage: 150
   stage3Rage: 200
-  stage2Speed: 22
-  maxRageSpeed: 30
+  stage2Speed: 33
+  maxRageSpeed: 45
   turnAcceleration: 13
   angularFriction: 3
   maxAngularSpeed: 4

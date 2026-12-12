@@ -252,7 +252,7 @@ namespace BullFighting
             takeoffControl = takeoff + dashDirection * Mathf.Min(1.8f, gap * 0.3f);
             landingControl = entryPoint - tangent * (trackSpeed * approachSteps * dt / 3f);
 
-            float arc = Track.ClockwiseArcLength(entryDistance, 200f);
+            float arc = Track.ClockwiseArcLength(entryDistance, 150f);
             arcSeconds = arc / trackSpeed;
             float exitDistance = entryDistance - arc;
             exitPoint = Track.Sample(exitDistance);

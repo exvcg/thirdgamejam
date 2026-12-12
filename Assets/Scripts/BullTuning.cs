@@ -6,10 +6,10 @@ namespace BullFighting
     public sealed class BullTuning : ScriptableObject
     {
         [Header("Drive")]
-        [Range(0, 13)] public float launchSpeed = 5f;
-        [Range(5, 40)] public float acceleration = 6.5f;
+        [Range(0, 13)] public float launchSpeed = 7.5f;
+        [Range(5, 40)] public float acceleration = 9.75f;
         [Range(10, 80)] public float brakeDeceleration = 36f;
-        [Range(4, 22)] public float maxSpeed = 13f;
+        [Range(4, 22)] public float maxSpeed = 19.5f;
         [Range(0.1f, 4)] public float forwardFriction = 0.8f;
         [Range(0.2f, 12)] public float lateralFriction = 2.5f;
         [Min(0.02f)] public float dashSeconds = 0.26f;
@@ -25,8 +25,8 @@ namespace BullFighting
         [Min(0)] public float rageReductionPerHit = 50f;
         [Min(1)] public float stage2Rage = 150f;
         [Min(1)] public float stage3Rage = 200f;
-        [Min(1)] public float stage2Speed = 22f;
-        [Min(1)] public float maxRageSpeed = 30f;
+        [Min(1)] public float stage2Speed = 33f;
+        [Min(1)] public float maxRageSpeed = 45f;
 
         [Header("Steering")]
         [Range(2, 30)] public float turnAcceleration = 13f;

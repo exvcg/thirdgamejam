@@ -114,6 +114,11 @@ namespace BullFighting
             float land = Mathf.InverseLerp(1.02f, 1.21f, time);
             float flourish = Ease(0.72f, 1.22f, time) * (0.94f + 0.06f * Mathf.Sin(time * 7f));
             var position = new Vector3(0f, 0.83f * arc - 0.09f * Mathf.Sin(land * Mathf.PI), 3.4f * (1f - leap));
+            // The giant's combat root stays at center. Stage the reveal at the gate
+            // before the camera cuts to the arena-wide view.
+            float scale = matador.Root.parent.localScale.y;
+            bool centerStart = Mathf.Abs(matador.Root.parent.localPosition.z) < 0.01f;
+            if (centerStart) position.z = (radii.y - 2.5f + position.z) / scale;
             matador.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, -24f * arc, 8f * arc));
             matador.Pose(arc, flourish);
 
@@ -123,6 +128,12 @@ namespace BullFighting
             camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(halfAngle) * Mathf.Max(1f, 1.72f / camera.aspect));
             var eye = new Vector3(-0.6f * frame, 2.05f - 0.42f * push, radii.y - 8f + 0.8f * push);
             var target = new Vector3(0.54f * frame, 1.38f - 0.38f * frame + 0.32f * arc, radii.y - 2.5f * frame);
+            if (centerStart)
+            {
+                target.y *= scale;
+                eye.y *= scale;
+                eye.z -= 4f * (scale - 1f);
+            }
             camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
         }
 

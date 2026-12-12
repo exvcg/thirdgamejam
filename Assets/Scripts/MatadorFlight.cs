@@ -50,7 +50,7 @@ namespace BullFighting
         }
 
         public MatadorFlight(BullHitTuning settings, Vector3 position, Vector3 ground, Vector3 direction,
-            Vector2 radii, float bodyRadius, bool knockout = false, bool useFence = false)
+            Vector2 radii, float bodyRadius, bool knockout = false, bool useFence = false, bool landAtCenter = false)
         {
             started = Time.fixedTimeAsDouble;
             float step = Time.fixedDeltaTime;
@@ -90,7 +90,7 @@ namespace BullFighting
             if (useFence) pendingWallHit = wall;
             var inward = (center - wall).normalized;
             var bounce = Quaternion.AngleAxis(Random.Range(-35f, 35f), Vector3.up) * inward;
-            landing = InsideArena(wall + bounce * (settings.landingDistance * Random.Range(0.75f, 1.25f)));
+            landing = landAtCenter ? center : InsideArena(wall + bounce * (settings.landingDistance * Random.Range(0.75f, 1.25f)));
             tumbleAxis = Vector3.Cross(Vector3.up, bounce).normalized;
         }
     }

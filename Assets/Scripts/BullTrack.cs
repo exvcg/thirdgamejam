@@ -8,6 +8,7 @@ namespace BullFighting
         readonly Vector3[] points;
         readonly float[] distances;
         public readonly Vector3 Center;
+        public readonly Vector2 MarkingRadii;
         public float Length => distances[points.Length];
         const float LaneScale = 1.1f;
         public float MarkingLength => Length / LaneScale;
@@ -15,6 +16,11 @@ namespace BullFighting
         public BullTrack(Vector3 center, Vector3[] vertices)
         {
             Center = center;
+            foreach (var vertex in vertices)
+            {
+                var delta = vertex - center;
+                MarkingRadii = Vector2.Max(MarkingRadii, new Vector2(Mathf.Abs(delta.x), Mathf.Abs(delta.z)));
+            }
             points = new Vector3[vertices.Length];
             for (int i = 0; i < points.Length; i++)
                 points[i] = center + (vertices[i] - center) * LaneScale;

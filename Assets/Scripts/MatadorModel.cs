@@ -5,9 +5,16 @@ namespace BullFighting
 {
     sealed class MatadorModel
     {
+        // The face points along local -Z. Ignore height during jumps.
+        internal static Quaternion FacingBull(Vector3 position, Vector3 bull, Quaternion fallback)
+        {
+            var away = position - bull;
+            away.y = 0f;
+            return away.sqrMagnitude > 0.001f ? Quaternion.LookRotation(away) : fallback;
+        }
+
         public Transform Root { get; }
         public GameObject Cape { get; }
-        // Aim through the inner quarter so the bull passes within counter range.
         internal Vector3 CapePassPoint => Cape.transform.TransformPoint(vertices[Rows / 2 * (Columns + 1) + Columns / 4]);
 
         const int Columns = 24, Rows = 16;
@@ -119,6 +126,30 @@ namespace BullFighting
             arms[0].localRotation = Quaternion.Euler(0f, 0f, -99f + 29f * leap - 23f * flourish);
             arms[1].localRotation = Quaternion.Euler(0f, 43f, 25f + 71f * leap + 12f * flourish);
             DrapeCape(leap, flourish);
+        }
+
+        internal void GripHorns(Transform head)
+        {
+            float strain = Mathf.Sin(Time.time * 43f);
+            Root.localRotation = Quaternion.Euler(-28f + 2f * strain, 0f, 0f);
+            Root.localPosition = new Vector3(0f, -0.11f, -0.18f);
+            for (int i = 0; i < 2; i++)
+            {
+                int side = i * 2 - 1;
+                legs[i].localRotation = Quaternion.Euler(18f, 0f, side * 20f);
+                var grip = head.TransformPoint(side * .56f, .06f, .02f);
+                var reach = Root.InverseTransformPoint(grip) - arms[i].localPosition;
+                var hand = hands[i].localPosition;
+                arms[i].localRotation = Quaternion.FromToRotation(hand, reach);
+                arms[i].localScale = Vector3.one * (reach.magnitude / hand.magnitude);
+            }
+        }
+
+        internal void ReleaseHorns()
+        {
+            Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            foreach (var arm in arms) arm.localScale = Vector3.one;
+            Pose(0f, 0f);
         }
 
         public Vector3 StrikePose(float lift, float thrust)

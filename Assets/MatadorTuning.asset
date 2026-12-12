@@ -17,11 +17,15 @@ MonoBehaviour:
   counterHealth: 1
   tauntInterval: 10
   tauntDuration: 2
+  basicTauntRadius: 8
+  giantScale: 2.5
+  giantClashSeconds: 0.7
+  giantRestSeconds: 4
+  giantTauntInterval: 20
   patternRecoverySeconds: 1
   hopInterval: 0.5
   stepDistance: 1
   smallStepsBeforeLargeStep: 3
-  counterSmallStepsBeforeLargeStep: 4
   largeStepMultiplier: 5
   hopHeight: 0.35
   shotgunInterval: 4
@@ -33,7 +37,12 @@ MonoBehaviour:
   dartInterval: 1
   dartMinimumDistance: 6
   dartWindup: 0.45
-  dartSpeed: 18
-  dartTurnLockSeconds: 5
-  rearAppearInterval: 5
-  rearAppearDistance: 6
+  dartSpeed: 27
+  confusionSeconds: 5
+  zoneInterval: 7
+  zoneFlightSeconds: 0.6
+  zoneRadius: 4
+  zoneDuration: 4
+  ninjaRecoverySeconds: 4
+  shurikenSpeed: 23.4
+  ragePerShurikenHit: 10

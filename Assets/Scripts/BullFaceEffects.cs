@@ -9,7 +9,8 @@ namespace BullFighting
         readonly EyeTrail left, right;
         readonly BullChargeWind wind;
         readonly ParticleSystem breath;
-        readonly Material beamMaterial, mistMaterial;
+        readonly Material beamMaterial;
+        internal Material MistMaterial { get; }
         readonly Texture2D mist;
         float nextBreath;
         bool angry;
@@ -32,7 +33,7 @@ namespace BullFighting
                 mist.SetPixel(x, y, new Color(1f, 1f, 1f, Mathf.SmoothStep(1f, 0f, radius)));
             }
             mist.Apply(true, true);
-            mistMaterial = new Material(transparent) { name = "Bull breath", mainTexture = mist };
+            MistMaterial = new Material(transparent) { name = "Soft mist", mainTexture = mist };
             breath = new GameObject("Nostril puffs").AddComponent<ParticleSystem>();
             breath.transform.SetParent(head, false);
             breath.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -52,7 +53,7 @@ namespace BullFighting
             gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                 new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0.6f, 0.35f), new GradientAlphaKey(0f, 1f) });
             fade.color = gradient;
-            breath.GetComponent<ParticleSystemRenderer>().sharedMaterial = mistMaterial;
+            breath.GetComponent<ParticleSystemRenderer>().sharedMaterial = MistMaterial;
             breath.Play();
         }
 
@@ -149,7 +150,7 @@ namespace BullFighting
         public void Dispose()
         {
             Object.Destroy(beamMaterial);
-            Object.Destroy(mistMaterial);
+            Object.Destroy(MistMaterial);
             Object.Destroy(mist);
         }
     }

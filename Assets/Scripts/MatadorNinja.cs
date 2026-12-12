@@ -64,7 +64,7 @@ namespace BullFighting
         {
             costume.gameObject.SetActive(enabled);
             foreach (Transform part in model)
-                if (part.name is "Montera" or "Cockade" or "Hat lobe" or "Smile")
+                if (part.name is "Montera" or "Smile")
                     part.gameObject.SetActive(!enabled);
         }
 

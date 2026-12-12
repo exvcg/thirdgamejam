@@ -35,7 +35,7 @@ namespace BullFighting
 
         ParticleSystem CreateSmoke(Material mist)
         {
-            var system = new GameObject("Joker smoke").AddComponent<ParticleSystem>();
+            var system = new GameObject("Witch smoke").AddComponent<ParticleSystem>();
             system.transform.SetParent(arena, false);
             system.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = system.main;

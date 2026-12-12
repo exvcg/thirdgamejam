@@ -28,7 +28,7 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !tuning || !other.attachedRigidbody ||
-                !other.attachedRigidbody.TryGetComponent<BullMotor>(out var bull) || bull.RageFull || !bull.DashStep) return;
+                !other.attachedRigidbody.TryGetComponent<BullMotor>(out var bull) || bull.RageFull || !bull.IsDashContact(other)) return;
 
             var center = transform.parent.position + Vector3.up * 0.9f;
             flight = new MatadorFlight(tuning, transform.position + Vector3.up * 0.9f,

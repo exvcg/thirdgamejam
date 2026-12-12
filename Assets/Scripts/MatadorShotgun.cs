@@ -7,21 +7,20 @@ namespace BullFighting
         const float KickSeconds = 0.09f;
         const float RecoverSeconds = 0.23f;
         const float TraceSeconds = 0.16f;
-        readonly GameObject weapon;
-        readonly Transform grip;
+        readonly GameObject spread;
         Transform shooter;
         readonly LineRenderer[] rays = new LineRenderer[11];
         Quaternion aimRotation;
         float firedAt;
         public bool Firing { get; private set; }
 
-        public MatadorShotgun(Transform parent, Material dark, Material amber)
+        public MatadorShotgun(MatadorModel model, Material dark, Material amber)
         {
-            weapon = new GameObject("Shotgun");
-            weapon.transform.SetParent(parent, false);
-            // Move only the shooter and grip. The spread stays at the firing origin.
-            grip = new GameObject("Grip").transform;
-            grip.SetParent(weapon.transform, false);
+            spread = new GameObject("Shotgun spread");
+            spread.transform.SetParent(model.Root.parent, false);
+            // The prop follows the costume even when the warning is hidden.
+            var grip = new GameObject("Shotgun").transform;
+            grip.SetParent(model.Hunter, false);
             BullArenaPrototype.Shape("Stock", PrimitiveType.Cube, grip,
                 new Vector3(0.18f, 0f, -0.32f), new Vector3(0.23f, 0.2f, 0.52f), amber);
             for (int i = 0; i < 2; i++)
@@ -31,7 +30,7 @@ namespace BullFighting
             for (int i = 0; i < rays.Length; i++)
             {
                 var ray = rays[i] = new GameObject("Spread").AddComponent<LineRenderer>();
-                ray.transform.SetParent(weapon.transform, false);
+                ray.transform.SetParent(spread.transform, false);
                 ray.useWorldSpace = false;
                 ray.sharedMaterial = amber;
                 ray.positionCount = 2;
@@ -51,8 +50,9 @@ namespace BullFighting
         {
             Firing = false;
             aimRotation = Quaternion.LookRotation(-heading);
-            weapon.transform.rotation = aimRotation;
-            weapon.SetActive(true);
+            spread.transform.rotation = aimRotation;
+            spread.transform.localScale = Vector3.one / spread.transform.parent.lossyScale.x;
+            spread.SetActive(true);
             for (int i = 0; i < rays.Length; i++)
             {
                 float yaw = angle * (i / (rays.Length - 1f) - 0.5f);
@@ -74,7 +74,7 @@ namespace BullFighting
 
         public void Tick()
         {
-            if (weapon.activeSelf) weapon.transform.rotation = aimRotation;
+            if (spread.activeSelf) spread.transform.rotation = aimRotation;
             if (!Firing) return;
             float age = Time.time - firedAt;
             if (age >= KickSeconds + RecoverSeconds)
@@ -91,7 +91,6 @@ namespace BullFighting
             Vector3 pivot = Vector3.up * 0.85f;
             Vector3 slide = Vector3.forward * (0.3f * kick) + lean * pivot - pivot;
             shooter.SetLocalPositionAndRotation(slide, lean);
-            grip.SetLocalPositionAndRotation(slide, lean);
             foreach (var ray in rays)
             {
                 ray.enabled = age < TraceSeconds;
@@ -105,10 +104,9 @@ namespace BullFighting
             if (shooter)
             {
                 shooter.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-                grip.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                 shooter = null;
             }
-            weapon.SetActive(false);
+            spread.SetActive(false);
         }
     }
 }

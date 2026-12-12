@@ -8,22 +8,25 @@ namespace BullFighting
         readonly BullMotor bull;
         readonly Transform arena, orb;
         readonly LineRenderer boundary, pulse;
-        readonly Material activeColor, warningColor;
+        readonly Material activeColor, warningColor, bullCoat;
+        readonly Color normalCoat;
         readonly ParticleSystem smoke;
         Vector3 origin, target;
         float launchedAt, flightSeconds, radius, expiresAt;
 
         internal bool Busy => boundary.gameObject.activeSelf;
 
-        internal MatadorZone(Transform arena, BullMotor bull, Material orbColor, Material warningColor,
-            Material activeColor, Material mist)
+        internal MatadorZone(Transform arena, BullMotor bull, Material activeColor, Material warningColor,
+            Material bullCoat, Material mist)
         {
             this.arena = arena;
             this.bull = bull;
             this.activeColor = activeColor;
             this.warningColor = warningColor;
+            this.bullCoat = bullCoat;
+            normalCoat = bullCoat.color;
             orb = BullArenaPrototype.Shape("Zone orb", PrimitiveType.Sphere, arena, Vector3.zero,
-                Vector3.one * 0.6f, orbColor).transform;
+                Vector3.one * 0.6f, activeColor).transform;
             smoke = CreateSmoke(mist);
             boundary = Ring("Zone boundary");
             pulse = Ring("Zone pulse");
@@ -40,7 +43,7 @@ namespace BullFighting
             main.startLifetime = new ParticleSystem.MinMaxCurve(0.9f, 1.6f);
             main.startSpeed = 0f;
             main.startColor = new ParticleSystem.MinMaxGradient(
-                new Color(0.04f, 0.55f, 0.12f, 0.42f), new Color(0.48f, 1f, 0.17f, 0.36f));
+                new Color(1f, 0.04f, 0.44f, 0.46f), new Color(1f, 0.45f, 0.79f, 0.4f));
             var shape = system.shape;
             shape.shapeType = ParticleSystemShapeType.Circle;
             shape.rotation = new Vector3(90f, 0f, 0f);
@@ -151,7 +154,11 @@ namespace BullFighting
             }
             Vector3 offset = bull.Position - target;
             offset.y = 0f;
-            bull.SetZoneLock(offset.sqrMagnitude <= radius * radius);
+            bool inside = offset.sqrMagnitude <= radius * radius;
+            bull.SetZoneLock(inside);
+            bullCoat.color = inside
+                ? Color.Lerp(new Color(0.55f, 0.01f, 0.01f), Color.red, 0.5f + 0.5f * Mathf.Sin(age * 4f * Mathf.PI))
+                : normalCoat;
         }
 
         internal void Clear()
@@ -161,6 +168,7 @@ namespace BullFighting
             boundary.gameObject.SetActive(false);
             pulse.gameObject.SetActive(false);
             bull.SetZoneLock(false);
+            bullCoat.color = normalCoat;
         }
     }
 }

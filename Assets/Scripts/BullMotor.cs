@@ -85,8 +85,6 @@ namespace BullFighting
         float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
-        float confusedUntil;
-        internal bool Confused => Time.fixedTime < confusedUntil;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -277,17 +275,16 @@ namespace BullFighting
             }
             else if (keyboard != null)
             {
-                float inputSign = Confused ? -1f : 1f;
                 float x = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0)
                     - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
                 if (ShoulderView)
                 {
-                    SteerRelative(x * inputSign);
+                    SteerRelative(x);
                     return;
                 }
                 float z = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0)
                     - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
-                AimDirection = new Vector3(x, 0f, z).normalized * inputSign;
+                AimDirection = new Vector3(x, 0f, z).normalized;
             }
         }
 
@@ -669,7 +666,6 @@ namespace BullFighting
         void TryStartRecoil(Collision collision)
         {
             if (collision.rigidbody != null || collision.contactCount == 0) return;
-            ClearConfusion();
             if (Celebrating) return;
             if (ProjectileRecoil)
             {
@@ -701,20 +697,6 @@ namespace BullFighting
 
         public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
-        internal void RushCape(Vector3 target, Vector3 direction)
-        {
-            BeginTaunt(target);
-            float step = Time.fixedDeltaTime;
-            float duration = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / step)) * step;
-            CapeRushSpeed = CapeRushScale * NextDashDistance / duration;
-            capeDirection = direction;
-            CancelDash();
-            recoilRemaining = 0f;
-            launchPending = false;
-        }
-
-        internal bool PassedCape => RushingCape && Vector3.Dot(Position - tauntTarget.Value, capeDirection) >= 0.4f;
-
         public void EndTaunt()
         {
             if (!Provoked) return;
@@ -730,7 +712,6 @@ namespace BullFighting
             throwRemaining = turnLead = 0f;
             EndTaunt();
             SetZoneLock(false);
-            ClearConfusion();
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -777,10 +758,6 @@ namespace BullFighting
         }
 
         internal void ApplyShurikenHit(int rageGain) => AddRage(rageGain);
-
-        internal void ApplyConfusion(float seconds) => confusedUntil = Time.fixedTime + seconds;
-
-        internal void ClearConfusion() => confusedUntil = 0f;
 
         public void ResetBull(Vector3? startPosition = null, bool keepRage = false)
         {

@@ -7,7 +7,9 @@ namespace BullFighting
     public sealed partial class BullArenaPrototype : MonoBehaviour
     {
         static readonly string[] CelebrationLabels = { "Return to center", "Buck in place" };
-        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Ninja", "Large", "Confuse", "Troupe", "Joker", "Giant" };
+        static readonly MatadorEnemy.Variant[] MatadorChoices =
+            (MatadorEnemy.Variant[])System.Enum.GetValues(typeof(MatadorEnemy.Variant));
+        static readonly string[] MatadorLabels = System.Enum.GetNames(typeof(MatadorEnemy.Variant));
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
         internal const float StandingDepth = 2.1f;
@@ -61,7 +63,7 @@ namespace BullFighting
         MatadorEnemy matador;
         MatadorModel matadorModel, dummyDefeatModel;
         Renderer matadorBody;
-        Material[] matadorColors;
+        readonly Dictionary<MatadorEnemy.Variant, Material> matadorColors = new();
         MatadorEnemy.Variant? selectedMatador;
         BullTuning runtimeTuning;
         BullMotor motor;
@@ -128,7 +130,8 @@ namespace BullFighting
 
             wall = Material("Terracotta", new Color(0.46f, 0.16f, 0.1f));
             ivory = Material("Ivory", new Color(0.96f, 0.87f, 0.64f));
-            var dark = Material("Bull charcoal", new Color(0.1f, 0.075f, 0.065f));
+            var dark = Material("Matador charcoal", new Color(0.1f, 0.075f, 0.065f));
+            var bullCoat = Material("Bull charcoal", dark.color);
             red = Material("Cape", new Color(0.75f, 0.025f, 0.04f));
             crowdColors = new[]
             {
@@ -186,10 +189,10 @@ namespace BullFighting
             torso = new GameObject("Chest").transform;
             torso.SetParent(front, false);
             // Keep the rear slightly inside the chest so turns don't expose a gap.
-            Shape("Shoulders", PrimitiveType.Cube, torso, new Vector3(0f, 0.1f, 0.56f), new Vector3(1.2f, 0.86f, 0.91f), dark);
-            Shape("Rump", PrimitiveType.Cube, hindquarters, new Vector3(0f, 0.02f, -0.375f), new Vector3(0.79f, 0.64f, 1.35f), dark);
+            Shape("Shoulders", PrimitiveType.Cube, torso, new Vector3(0f, 0.1f, 0.56f), new Vector3(1.2f, 0.86f, 0.91f), bullCoat);
+            Shape("Rump", PrimitiveType.Cube, hindquarters, new Vector3(0f, 0.02f, -0.375f), new Vector3(0.79f, 0.64f, 1.35f), bullCoat);
             var gold = Material("Heading", new Color(1f, 0.72f, 0.2f));
-            motor.head = CreateHead(torso, dark);
+            motor.head = CreateHead(torso, bullCoat);
             tauntMark = Instantiate(Resources.Load<BullTauntMark>("BullTauntMark"), bullVisual);
             tauntMark.gameObject.SetActive(false);
             for (int side = -1; side <= 1; side += 2)
@@ -197,12 +200,12 @@ namespace BullFighting
                 for (int leg = -1; leg <= 1; leg += 2)
                 {
                     float stance = leg > 0 ? 0.43f : 0.26f;
-                    var foot = Shape("Leg", PrimitiveType.Cube, leg > 0 ? front : hindquarters, new Vector3(side * stance, -0.43f, leg * 0.65f), new Vector3(0.28f, 0.65f, 0.3f), dark);
+                    var foot = Shape("Leg", PrimitiveType.Cube, leg > 0 ? front : hindquarters, new Vector3(side * stance, -0.43f, leg * 0.65f), new Vector3(0.28f, 0.65f, 0.3f), bullCoat);
                     dust.RegisterFoot(foot.transform, side, leg);
                     legs.Add(foot.transform);
                 }
             }
-            tail = Shape("Tail", PrimitiveType.Capsule, hindquarters, new Vector3(0f, 0.05f, -1.3f), new Vector3(0.12f, 0.4f, 0.12f), dark).transform;
+            tail = Shape("Tail", PrimitiveType.Capsule, hindquarters, new Vector3(0f, 0.05f, -1.3f), new Vector3(0.12f, 0.4f, 0.12f), bullCoat).transform;
             tail.localRotation = Quaternion.Euler(65f, 0f, 0f);
             motor.ResetBull();
             rageHorn = Resources.Load<Texture2D>("RageHorn");
@@ -219,24 +222,20 @@ namespace BullFighting
                 enemy.transform.SetParent(transform, false);
                 enemy.transform.localPosition = new Vector3(0f, 0.9f, radii.y - 2.5f);
                 matadorModel = new MatadorModel(this, enemy.transform, ivory, dark, red);
-                matadorColors = new[]
-                {
-                    red,
-                    Material("Shotgun amber", new Color(1f, 0.61f, 0.12f)),
-                    Material("Ninja indigo", new Color(0.12f, 0.12f, 0.29f)),
-                    Material("Large violet", new Color(0.62f, 0.24f, 0.95f)),
-                    Material("Dart green", new Color(0.44f, 0.85f, 0.16f)),
-                    Material("Troupe turquoise", new Color(0.02f, 0.84f, 0.88f)),
-                    Material("Joker pink", new Color(1f, 0.08f, 0.48f))
-                };
+                matadorColors[MatadorEnemy.Variant.Basic] = red;
+                matadorColors[MatadorEnemy.Variant.Shotgun] = Material("Shotgun amber", new Color(1f, 0.61f, 0.12f));
+                matadorColors[MatadorEnemy.Variant.Ninja] = Material("Ninja indigo", new Color(0.12f, 0.12f, 0.29f));
+                matadorColors[MatadorEnemy.Variant.Large] = Material("Large violet", new Color(0.62f, 0.24f, 0.95f));
+                matadorColors[MatadorEnemy.Variant.Troupe] = Material("Troupe turquoise", new Color(0.02f, 0.84f, 0.88f));
+                matadorColors[MatadorEnemy.Variant.Joker] = Material("Joker pink", new Color(1f, 0.08f, 0.48f));
+                matadorColors[MatadorEnemy.Variant.Giant] = red;
                 matadorBody = matadorModel.Root.Find("Jacket").GetComponent<Renderer>();
                 matador = enemy.AddComponent<MatadorEnemy>();
                 if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
-                var zone = new MatadorZone(transform, motor, matadorColors[(int)MatadorEnemy.Variant.Joker],
-                    ivory, Material("Smoke boundary", new Color(0.14f, 0.82f, 0.18f)), faceEffects.MistMaterial);
+                var zone = new MatadorZone(transform, motor, matadorColors[MatadorEnemy.Variant.Joker],
+                    ivory, bullCoat, faceEffects.MistMaterial);
                 matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel,
-                    radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]),
-                    matadorColors[(int)MatadorEnemy.Variant.Confuse], zone);
+                    radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[MatadorEnemy.Variant.Shotgun]), zone);
                 var zoneMaterial = new Material(Resources.Load<Shader>("BasicTauntZone"));
                 materials.Add(zoneMaterial);
                 var tauntZone = Shape("Basic taunt zone", PrimitiveType.Quad, enemy.transform,
@@ -245,8 +244,8 @@ namespace BullFighting
                 tauntZone.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 tauntZone.SetActive(false);
                 matador.TauntZone = tauntZone;
-                matador.ConfigureNinja(this, matadorColors[(int)MatadorEnemy.Variant.Ninja], red, ivory, torso, hindquarters);
-                matador.ConfigureTroupe(this, dashFocus, matadorColors[(int)MatadorEnemy.Variant.Troupe]);
+                matador.ConfigureNinja(this, matadorColors[MatadorEnemy.Variant.Ninja], red, ivory, torso, hindquarters);
+                matador.ConfigureTroupe(this, dashFocus, matadorColors[MatadorEnemy.Variant.Troupe]);
                 matador.Hit += OnMatadorHit;
                 matador.WallHit += OnMatadorWallHit;
                 matador.Dodged += Cheer;
@@ -542,12 +541,10 @@ namespace BullFighting
                 else if (keyboard.digit4Key.wasPressedThisFrame || keyboard.numpad4Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Large);
                 else if (keyboard.digit5Key.wasPressedThisFrame || keyboard.numpad5Key.wasPressedThisFrame)
-                    StartTest(MatadorEnemy.Variant.Confuse);
-                else if (keyboard.digit6Key.wasPressedThisFrame || keyboard.numpad6Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Troupe);
-                else if (keyboard.digit7Key.wasPressedThisFrame || keyboard.numpad7Key.wasPressedThisFrame)
+                else if (keyboard.digit6Key.wasPressedThisFrame || keyboard.numpad6Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Joker);
-                else if (keyboard.digit8Key.wasPressedThisFrame || keyboard.numpad8Key.wasPressedThisFrame)
+                else if (keyboard.digit7Key.wasPressedThisFrame || keyboard.numpad7Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Giant);
             }
             if (entrance != null)
@@ -733,7 +730,7 @@ namespace BullFighting
             if (!variant.HasValue) return;
             var settings = Stage && Stage.tuning ? Stage.tuning : matadorTuning;
             matador.Spawn(variant.Value, atGate, settings ? settings : fallbackMatadorTuning);
-            matadorBody.sharedMaterial = variant == MatadorEnemy.Variant.Giant ? red : matadorColors[(int)variant.Value];
+            matadorBody.sharedMaterial = matadorColors[variant.Value];
             matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
@@ -1183,7 +1180,6 @@ namespace BullFighting
                 motor.Provoked ? "   |   TAUNT" :
                 motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "";
             if (motor.ControlsLocked) bullStatus += "   |   CONTROLS LOCKED";
-            if (motor.Confused) bullStatus += "   |   CONFUSED";
             string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard
                 ? (motor.ShoulderView ? "A/D or Left/Right" : "WASD / arrows") : "Cursor";
             string panelContents = DummyActive ? "tuning" : "matador / tuning";
@@ -1195,16 +1191,16 @@ namespace BullFighting
 
         void DrawPanel(int id)
         {
-            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Ninja   4: Large   5: Confuse   6: Troupe   7: Joker   8: Giant");
+            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Ninja   4: Large   5: Troupe   6: Joker   7: Giant");
             if (!DummyActive)
             {
                 GUILayout.Label("Matador");
-                int current = selectedMatador.HasValue ? (int)selectedMatador.Value : -1;
+                int current = selectedMatador.HasValue ? System.Array.IndexOf(MatadorChoices, selectedMatador.Value) : -1;
                 int choice = GUILayout.SelectionGrid(current, MatadorLabels, 4);
                 if (choice >= 0 && choice != current)
                 {
-                    if (activeArena != standardArena) StartTest((MatadorEnemy.Variant)choice);
-                    else SelectMatador((MatadorEnemy.Variant)choice);
+                    if (activeArena != standardArena) StartTest(MatadorChoices[choice]);
+                    else SelectMatador(MatadorChoices[choice]);
                 }
                 if (selectedMatador.HasValue && GUILayout.Button("Respawn selected matador")) SelectMatador(selectedMatador);
             }

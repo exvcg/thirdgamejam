@@ -19,8 +19,11 @@ namespace BullFighting
         Vector3 recoilVelocity;
         float recoilDuration;
         float recoilRemaining;
-        internal bool ShotgunRecoil => shotgunRecoil && Recoiling;
-        bool shotgunRecoil;
+        internal bool ProjectileRecoil => projectileRecoil && Recoiling;
+        bool projectileRecoil, hoopHit;
+        internal float HoopFlip => hoopHit && Recoiling ? 1f - recoilRemaining / recoilDuration : 0f;
+        internal bool DashTouches(Vector3 point, float radius) =>
+            DashStep && (dashHitbox.ClosestPoint(point) - point).sqrMagnitude <= radius * radius;
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
@@ -257,7 +260,7 @@ namespace BullFighting
             if (displacement.sqrMagnitude > 0.0001f * dt * dt)
                 AddRage(tuning.ragePerMovingSecond * dt);
             lastPosition = body.position;
-            if (RageFull && !ShotgunRecoil)
+            if (RageFull && !ProjectileRecoil)
             {
                 StepFinalCharge(dt);
                 return;
@@ -538,7 +541,7 @@ namespace BullFighting
             if (collision.rigidbody != null || collision.contactCount == 0) return;
             ClearDartLock();
             if (Celebrating) return;
-            if (ShotgunRecoil)
+            if (ProjectileRecoil)
             {
                 // Keep the remaining impulse when a wall blocks the shot, even at the rump.
                 for (int i = 0; i < collision.contactCount; i++)
@@ -601,15 +604,25 @@ namespace BullFighting
 
         internal void ApplyShotgunHit(Vector3 direction, int rageGain)
         {
-            StartRecoil(direction, rageGain, fromShotgun: true);
+            StartRecoil(direction, rageGain, fromProjectile: true);
         }
 
-        void StartRecoil(Vector3 direction, float rageGain, bool fromShotgun = false)
+        internal void ApplyHoopHit(Vector3 direction)
+        {
+            Circling = Bucking = false;
+            DashStep = launchPending = false;
+            StartRecoil(direction, 20, fromProjectile: true);
+            hoopHit = true;
+            recoilRemaining = recoilDuration = 0.85f;
+        }
+
+        void StartRecoil(Vector3 direction, float rageGain, bool fromProjectile = false)
         {
             dashRemaining = 0f;
-            shotgunRecoil = fromShotgun;
+            hoopHit = false;
+            projectileRecoil = fromProjectile;
             float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
-            if (fromShotgun) speed = Mathf.Max(speed, tuning.launchSpeed);
+            if (fromProjectile) speed = Mathf.Max(speed, tuning.launchSpeed);
             // Preserve the old 2 s travel at the 1.5 s default, including the first full-speed step.
             float dt = Time.fixedDeltaTime;
             float distanceScale = (2f + dt) / (1.5f + dt);

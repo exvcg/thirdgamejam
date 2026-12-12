@@ -58,8 +58,6 @@ namespace BullFighting
             RevealMatador();
         }
 
-        public void Skip() => time = EndTime;
-
         public bool Tick(float dt, string bossName)
         {
             float before = time;

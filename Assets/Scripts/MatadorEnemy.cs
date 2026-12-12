@@ -6,7 +6,15 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
-        public enum Variant { Basic, Shotgun, Rear, Counter, Dart }
+        public enum Variant { Basic, Shotgun, Rear, Counter, Dart, Troupe }
+        MatadorTroupe troupe;
+        bool IsTroupe => Kind == Variant.Troupe;
+        internal bool Scattered => IsTroupe && troupe.Scattered;
+        internal int MembersLeft => troupe.Count;
+        internal void ConfigureTroupe(BullArenaPrototype arena, BullDashFocus focus, Material color)
+        {
+            troupe = new MatadorTroupe(arena, focus, color, model, bull, hitSettings, standardRadii);
+        }
         bool IsCounter => Kind == Variant.Counter;
         bool offeringCape;
         bool clearingCape;
@@ -41,6 +49,9 @@ namespace BullFighting
         MatadorShotgun shotgun;
         internal bool AimingShotgun { get; private set; }
         Vector2 arenaRadii, standardRadii;
+        Vector2 Fence => arenaRadii - Vector2.one * BullArenaPrototype.StandingDepth;
+        float Clearance => IsTroupe ? 1.45f : 0.9f;
+        Vector2 MovementRadii => Fence - Vector2.one * Clearance;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
         float nextSpecial;
@@ -85,13 +96,16 @@ namespace BullFighting
             streaks.Stop();
             StopAiming();
             dart.gameObject.SetActive(false);
+            if (IsTroupe) troupe.Reset();
             gameObject.SetActive(false);
         }
 
         internal bool TrySpawn(Variant variant, float largeRadius = 0f)
         {
+            Kind = variant;
             arenaRadii = largeRadius > 0f ? Vector2.one * largeRadius : standardRadii;
             Vector3 position = spawn;
+            position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
             if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
             if (variant == Variant.Shotgun || variant == Variant.Dart)
             {
@@ -99,9 +113,8 @@ namespace BullFighting
                 position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight, 0f);
             }
 
-            Kind = variant;
             CounterHit = offeringCape = clearingCape = false;
-            Health = MaxHealth = IsCounter ? 1 : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            Health = MaxHealth = IsCounter || IsTroupe ? 1 : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
             // Reactivating a Rigidbody reads its initial pose from the transform.
             transform.position = position;
             model.Cape.SetActive(false);
@@ -110,6 +123,7 @@ namespace BullFighting
             body.position = position;
             body.rotation = Quaternion.identity;
             if (variant != Variant.Basic) FaceBull(position);
+            if (IsTroupe) troupe.Spawn();
             BeginFight();
             return true;
         }
@@ -128,10 +142,19 @@ namespace BullFighting
         internal Collider StandForFinalCharge()
         {
             // The arena can be empty after a knockout or while a rear spawn is blocked.
-            if (!gameObject.activeSelf || Health == 0) TrySpawn(Variant.Basic);
+            if (!gameObject.activeSelf || Health == 0)
+            {
+                if (IsTroupe) troupe.Reset();
+                TrySpawn(Variant.Basic);
+            }
             streaks.Stop();
             StopAiming();
             dart.gameObject.SetActive(false);
+            if (IsTroupe)
+            {
+                troupe.Reset();
+                flipping = false;
+            }
             // Finish an existing dodge before enabling body contact again.
             if (!flipping)
             {
@@ -164,6 +187,12 @@ namespace BullFighting
 
         void FixedUpdate()
         {
+            if (IsTroupe && bull.RageFull) { FaceBull(); return; }
+            if (IsTroupe)
+            {
+                TickTroupe();
+                return;
+            }
             if (dartInFlight && !dart.gameObject.activeSelf)
             {
                 dartInFlight = false;
@@ -429,14 +458,7 @@ namespace BullFighting
             if (away.sqrMagnitude > 0.001f) body.rotation = Quaternion.LookRotation(away);
         }
 
-        bool IsInsideArena(Vector3 position)
-        {
-            // Leave clearance for the matador's hitbox.
-            Vector3 offset = position - transform.parent.position;
-            float x = offset.x / (arenaRadii.x - 1f);
-            float z = offset.z / (arenaRadii.y - 1f);
-            return x * x + z * z <= 1f;
-        }
+        bool IsInsideArena(Vector3 position) => ArenaScale(position - transform.parent.position) <= 1f;
 
         void FaceBull()
         {
@@ -500,8 +522,7 @@ namespace BullFighting
         // Leave room beyond the cloth for the bull's body before wall recoil.
         float ArenaScale(Vector3 offset)
         {
-            float margin = IsCounter ? 3f : 1f;
-            return new Vector2(offset.x / (arenaRadii.x - margin), offset.z / (arenaRadii.y - margin)).magnitude;
+            return new Vector2(offset.x / MovementRadii.x, offset.z / MovementRadii.y).magnitude;
         }
 
         void Hop()
@@ -518,7 +539,7 @@ namespace BullFighting
                 from = to;
                 float distance = settings.stepDistance;
                 int smallSteps = IsCounter ? settings.counterSmallStepsBeforeLargeStep : settings.smallStepsBeforeLargeStep;
-                bool largeStep = hopsInPattern >= smallSteps;
+                bool largeStep = !IsTroupe && hopsInPattern >= smallSteps;
                 if (largeStep) distance *= settings.largeStepMultiplier;
                 hopsInPattern = largeStep ? 0 : hopsInPattern + 1;
                 float angle = Random.value * Mathf.PI * 2f;
@@ -570,16 +591,76 @@ namespace BullFighting
             TakeHit(bull.DashDirection);
         }
 
+        void TickTroupe()
+        {
+            troupe.TickHoops();
+            if (flight != null)
+            {
+                if (!flight.AtWall) body.MovePosition(flight.Position);
+                else
+                {
+                    Vector3 wall = flight.Wall;
+                    flight = null;
+                    body.position = troupe.Scatter(wall);
+                }
+                return;
+            }
+            if (Scattered)
+            {
+                if (troupe.Gather(body.position))
+                {
+                    bull.CelebrateHit(hitSettings.lapSeconds, bull.DashDirection);
+                    Hit?.Invoke();
+                    if (troupe.Count == 0) Health = 0;
+                }
+                if (troupe.Finished) Despawn();
+                else if (!Scattered) StartHopping(body.position);
+                return;
+            }
+            FaceBull();
+            if (flipping)
+            {
+                if (MoveInArc(0.78f, 3.8f) >= 1f) StartHopping(to);
+                return;
+            }
+            if (bull.Celebrating) return;
+            var away = Vector3.ProjectOnPlane(body.position - bull.Position, Vector3.up);
+            if (!troupe.Spinning && !bull.Dashing && away.sqrMagnitude < 9f)
+            {
+                // Search either side of the escape heading for a full ten-metre landing.
+                var direction = away.sqrMagnitude > 0.001f ? away.normalized : Vector3.forward;
+                for (int i = 0; i <= 36; i++)
+                {
+                    float angle = ((i + 1) / 2) * (i % 2 == 0 ? 10f : -10f);
+                    var step = Quaternion.AngleAxis(angle, Vector3.up) * direction * 10f;
+                    if (ArenaScale(body.position + step - transform.parent.position) > 1f) continue;
+                    BeginFlip(direction, step, Vector3.right);
+                    Dodged?.Invoke();
+                    return;
+                }
+            }
+            if (troupe.Spin(body.position))
+            {
+                var mark = body.position;
+                mark.y = spawn.y;
+                body.MovePosition(mark);
+                SetHopOrigin(mark);
+                return;
+            }
+            Hop();
+        }
+
         void TakeHit(Vector3 direction)
         {
             streaks.Stop();
             StopAiming();
-            Health--;
+            if (IsTroupe) troupe.CancelSpin();
+            else Health--;
             if (Health == 0) dart.gameObject.SetActive(false);
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
-            flight = new MatadorFlight(hitSettings, body.position, center, direction, arenaRadii,
-                BodyRadius, knockout: Health == 0);
+            flight = new MatadorFlight(hitSettings, body.position, center, direction, MovementRadii,
+                BodyRadius, knockout: Health == 0, useFence: true);
             bull.CelebrateHit(hitSettings.lapSeconds, direction);
             Hit?.Invoke();
         }

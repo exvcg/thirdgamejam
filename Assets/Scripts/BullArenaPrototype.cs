@@ -7,10 +7,10 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         static readonly string[] CelebrationLabels = { "Return to center", "Buck in place" };
-        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Rear", "Counter", "Dart" };
+        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Rear", "Counter", "Dart", "Troupe" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
-        const float StandingDepth = 2.1f;
+        internal const float StandingDepth = 2.1f;
         const int StandingRows = 2;
         const int UpperRows = 3;
         const float StepDepth = 1.05f;
@@ -46,7 +46,11 @@ namespace BullFighting
         enum MatadorMode { AI, PracticeDummy }
         [SerializeField, Tooltip("Select before entering Play Mode.")] MatadorMode matadorMode = MatadorMode.AI;
         [SerializeField] MatadorTuning matadorTuning;
+        [SerializeField] Texture2D lobbyArtwork;
         [SerializeField] bool playEntrance = true;
+        bool inLobby;
+        Font lobbyFont;
+        GUIStyle startStyle;
         [SerializeField] string bossName = "엘 디에스트로!";
         ArenaEntrance entrance;
         MatadorTuning fallbackMatadorTuning;
@@ -216,7 +220,8 @@ namespace BullFighting
                     Material("Shotgun amber", new Color(1f, 0.61f, 0.12f)),
                     Material("Rear teal", new Color(0.12f, 0.73f, 0.67f)),
                     Material("Counter violet", new Color(0.62f, 0.24f, 0.95f)),
-                    Material("Dart green", new Color(0.44f, 0.85f, 0.16f))
+                    Material("Dart green", new Color(0.44f, 0.85f, 0.16f)),
+                    Material("Troupe turquoise", new Color(0.02f, 0.84f, 0.88f))
                 };
                 matadorBody = matadorModel.Root.Find("Jacket").GetComponent<Renderer>();
                 var dart = new GameObject("Matador dart").AddComponent<MatadorDart>();
@@ -235,6 +240,7 @@ namespace BullFighting
                 matador = enemy.AddComponent<MatadorEnemy>();
                 if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
                 matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel, radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]), dart, aim);
+                matador.ConfigureTroupe(this, dashFocus, matadorColors[(int)MatadorEnemy.Variant.Troupe]);
                 matador.Hit += OnMatadorHit;
                 matador.Dodged += Cheer;
                 matador.DashDodged += OnDashDodged;
@@ -251,6 +257,9 @@ namespace BullFighting
                     // Only the visual children move. Physics stays at the two starting marks.
                     motor.enabled = matador.enabled = false;
                     entrance = new ArenaEntrance(gates, arenaCamera, cameraTuning, radii, matadorModel, bullVisual, motor.head, tail.transform, legs, dust);
+                    inLobby = lobbyArtwork != null;
+                    if (inLobby)
+                        lobbyFont = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Arial" }, 84);
                 }
             }
             else
@@ -503,13 +512,10 @@ namespace BullFighting
                     StartTest(MatadorEnemy.Variant.Counter);
                 else if (keyboard.digit5Key.wasPressedThisFrame || keyboard.numpad5Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Dart);
+                else if (keyboard.digit6Key.wasPressedThisFrame || keyboard.numpad6Key.wasPressedThisFrame)
+                    StartTest(MatadorEnemy.Variant.Troupe);
             }
-            if (entrance != null)
-            {
-                if (keyboard != null && (keyboard.escapeKey.wasPressedThisFrame || keyboard.rKey.wasPressedThisFrame))
-                    entrance.Skip();
-                return;
-            }
+            if (entrance != null) return;
             if (motor.RageFull)
             {
                 if (motor.GameOver && keyboard != null && keyboard.rKey.wasPressedThisFrame) ResetRun();
@@ -525,6 +531,7 @@ namespace BullFighting
         void FinishEntrance()
         {
             if (entrance == null) return;
+            inLobby = false;
             entrance.Dispose();
             entrance = null;
             if (motor) motor.enabled = true;
@@ -625,9 +632,36 @@ namespace BullFighting
             matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
+        static bool StartRequested()
+        {
+            var mouse = Mouse.current;
+            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
+                mouse.middleButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame ||
+                mouse.backButton.wasPressedThisFrame || mouse.scroll.ReadValue() != Vector2.zero ||
+                mouse.delta.ReadValue().sqrMagnitude >= 4f)) return true;
+            if (Keyboard.current?.anyKey.wasPressedThisFrame == true ||
+                Touchscreen.current?.primaryTouch.press.wasPressedThisFrame == true ||
+                Pen.current?.tip.wasPressedThisFrame == true) return true;
+            foreach (var pad in Gamepad.all)
+            {
+                if (pad.leftStick.ReadValue().sqrMagnitude > 0.09f || pad.rightStick.ReadValue().sqrMagnitude > 0.09f)
+                    return true;
+                foreach (var control in pad.allControls)
+                    if (control is UnityEngine.InputSystem.Controls.ButtonControl button && button.wasPressedThisFrame)
+                        return true;
+            }
+            return false;
+        }
+
         void LateUpdate()
         {
             if (motor == null) return;
+            // Keep the entrance clock and audio at frame zero until the first input.
+            if (inLobby)
+            {
+                if (!StartRequested()) return;
+                inLobby = false;
+            }
             bool angry = motor.Rage > 50f;
             if (redEyes != angry)
             {
@@ -640,7 +674,7 @@ namespace BullFighting
                 FinishEntrance();
                 FollowBull(true);
             }
-            if (motor.RageFull && !motor.ShotgunRecoil && !chargeStarted.HasValue) BeginFinalCharge();
+            if (motor.RageFull && !motor.ProjectileRecoil && !chargeStarted.HasValue) BeginFinalCharge();
             if (motor.DefeatContact)
             {
                 dashFocus.Reset();
@@ -750,6 +784,12 @@ namespace BullFighting
                 // Pivot between the rear hooves so the chest and horns sweep to the side.
                 var rearPivot = new Vector3(0f, -0.7f, -0.65f);
                 offset = rearPivot - pose * rearPivot;
+            }
+            if (motor.HoopFlip > 0f)
+            {
+                float t = motor.HoopFlip;
+                offset = Vector3.up * (1.4f * 4f * t * (1f - t));
+                pose = Quaternion.Euler(-360f * Mathf.SmoothStep(0f, 1f, t), 0f, 0f);
             }
             bool landed = airborne && liftOff <= 0f;
             airborne = liftOff > 0f;
@@ -926,6 +966,8 @@ namespace BullFighting
         void DrawMatadorHealth()
         {
             if (!matador || !matador.isActiveAndEnabled || Event.current.type != EventType.Repaint) return;
+
+            if (matador.Kind == MatadorEnemy.Variant.Troupe) return;
             const float blinkSeconds = 0.45f;
             if (matador.Health == 0 && hitAge >= blinkSeconds) return;
 
@@ -962,9 +1004,40 @@ namespace BullFighting
             }
         }
 
+        void DrawLobby()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            float scale = Mathf.Min((float)Screen.width / lobbyArtwork.width, (float)Screen.height / lobbyArtwork.height);
+            float w = lobbyArtwork.width * scale, h = lobbyArtwork.height * scale;
+            var art = new Rect((Screen.width - w) / 2, (Screen.height - h) / 2, w, h);
+            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color32(34, 13, 28, 255));
+            GUI.DrawTexture(art, lobbyArtwork);
+
+            startStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                font = lobbyFont ? lobbyFont : GUI.skin.font,
+                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
+                padding = new RectOffset()
+            };
+            startStyle.fontSize = Mathf.RoundToInt(w * 0.065f);
+            var title = new Rect(art.x + w * 0.025f, art.y + h * 0.4f, w * 0.3f, h * 0.2f);
+            startStyle.normal.textColor = new Color32(50, 10, 24, 255);
+            title.y += h * 0.009f;
+            GUI.Label(title, "START", startStyle);
+            title.y -= h * 0.009f;
+            startStyle.normal.textColor = Color.Lerp(new Color32(255, 190, 75, 255), new Color32(255, 244, 200, 255),
+                0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3f));
+            GUI.Label(title, "START", startStyle);
+        }
+
         void OnGUI()
         {
             if (motor == null) return;
+            if (inLobby)
+            {
+                DrawLobby();
+                return;
+            }
             if (entrance != null) return;
             if (defeat != null) return;
             rageVignette.Draw(1f - dashFocus.Strength);
@@ -990,7 +1063,8 @@ namespace BullFighting
             string opponent = DummyActive ? "Practice Dummy" : "No opponent";
             if (selectedMatador.HasValue)
             {
-                if (matador.gameObject.activeSelf) opponent = $"{matador.Kind} HP {matador.Health}";
+                if (matador.gameObject.activeSelf) opponent = matador.Kind == MatadorEnemy.Variant.Troupe
+                    ? $"Troupe x{matador.MembersLeft}" : $"{matador.Kind} HP {matador.Health}";
                 else if (matadorSpawnPending) opponent = $"Waiting to spawn {selectedMatador}";
                 else opponent = $"{selectedMatador} defeated";
             }
@@ -1008,7 +1082,7 @@ namespace BullFighting
 
         void DrawPanel(int id)
         {
-            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Rear   4: Counter   5: Dart");
+            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Rear   4: Counter   5: Dart   6: Troupe");
             if (!DummyActive)
             {
                 GUILayout.Label("Matador");
@@ -1676,6 +1750,7 @@ namespace BullFighting
 
         void OnDestroy()
         {
+            if (lobbyFont) Destroy(lobbyFont);
             dust?.Dispose();
             faceEffects?.Dispose();
             rageVignette?.Dispose();

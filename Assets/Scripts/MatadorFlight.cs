@@ -13,6 +13,8 @@ namespace BullFighting
 
         float Elapsed => (float)(Time.fixedTimeAsDouble - started) + 0.000001f;
         public float Progress => Mathf.Clamp01(Elapsed / duration);
+        internal bool AtWall => Elapsed >= wallTime;
+        internal Vector3 Wall => wall;
         public float AirProgress => Mathf.Clamp01((Elapsed - wallTime) / (duration - wallTime));
         public float Height => knockout
             ? height * Progress * (2f - Progress)
@@ -28,8 +30,18 @@ namespace BullFighting
             }
         }
 
+        // Solve the positive ray intersection with the oval, even at a gate or broken panel.
+        internal static float DistanceToEdge(Vector3 offset, Vector3 direction, Vector2 radii)
+        {
+            var start = new Vector2(offset.x / radii.x, offset.z / radii.y);
+            var step = new Vector2(direction.x / radii.x, direction.z / radii.y);
+            float dot = Vector2.Dot(start, step);
+            float discriminant = dot * dot + step.sqrMagnitude * (1f - start.sqrMagnitude);
+            return Mathf.Max(0f, (Mathf.Sqrt(Mathf.Max(0f, discriminant)) - dot) / step.sqrMagnitude);
+        }
+
         public MatadorFlight(BullHitTuning settings, Vector3 position, Vector3 ground, Vector3 direction,
-            Vector2 radii, float bodyRadius, bool knockout = false)
+            Vector2 radii, float bodyRadius, bool knockout = false, bool useFence = false)
         {
             started = Time.fixedTimeAsDouble;
             float step = Time.fixedDeltaTime;
@@ -57,7 +69,8 @@ namespace BullFighting
             wallTime = Mathf.Clamp(Mathf.RoundToInt((duration - settings.flightSeconds) / step) * step, step, duration - step);
             height = settings.flightHeight;
             float distance = 2f * radii.magnitude;
-            foreach (var hit in Physics.SphereCastAll(origin, bodyRadius, direction, distance,
+            if (useFence) distance = DistanceToEdge(origin - center, direction, radii);
+            else foreach (var hit in Physics.SphereCastAll(origin, bodyRadius, direction, distance,
                          Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
                 if (!hit.rigidbody) distance = Mathf.Min(distance, hit.distance);

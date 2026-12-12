@@ -23,6 +23,9 @@ namespace BullFighting
             public ArenaGates gates;
             public float depth;
             public Mesh grandstand;
+            public Vector3[] intactStand;
+            public readonly Dictionary<Collider, int> wallFaces = new();
+            public readonly Dictionary<Collider, GameObject> rubble = new();
             public readonly Dictionary<Collider, Spectator> standing = new();
             public readonly HashSet<Collider> fence = new();
             public BullTrack track;
@@ -157,6 +160,7 @@ namespace BullFighting
             motor = bull.AddComponent<BullMotor>();
             motor.HeadCollider = headCollider;
             motor.WallHit += OnWallHit;
+            motor.WallBreak += BreakWall;
             motor.TriggerEntered += OnBullTrigger;
             motor.RageChanged += ShowRageChange;
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
@@ -562,6 +566,7 @@ namespace BullFighting
             }
             foreach (var spectator in activeArena.spectators) spectator.ResetSeat();
             foreach (var panel in activeArena.fence) panel.gameObject.SetActive(true);
+            RestoreWalls();
             if (DummyActive) practiceDummy.ResetDummy();
             brakePose = 0f;
             airborne = false;
@@ -1075,6 +1080,70 @@ namespace BullFighting
             launched.KnockAway(direction.sqrMagnitude > 0.001f ? direction : motor.Forward);
         }
 
+        void BreakWall(Collider hit)
+        {
+            var arena = activeArena;
+            if (!isActiveAndEnabled || entrance != null || !arena.wallFaces.ContainsKey(hit) || arena.rubble.ContainsKey(hit)) return;
+
+            var vertices = arena.grandstand.vertices;
+            foreach (var (panel, first) in arena.wallFaces)
+            {
+                if (arena.rubble.ContainsKey(panel) ||
+                    (panel.transform.position - hit.transform.position).sqrMagnitude > 1.6f * 1.6f) continue;
+
+                // Recess the brickwork under the seating, keeping the upper deck and collision ring intact.
+                Vector3 outward = panel.transform.localRotation * Vector3.right;
+                for (int i = first; i < first + 6; i++) vertices[i] += outward * 0.42f;
+                var debris = new GameObject("Broken wall");
+                debris.transform.SetParent(panel.transform, false);
+                arena.rubble.Add(panel, debris);
+                StartCoroutine(ScatterBricks(debris.transform, first, Vector3.Distance(vertices[first], vertices[first + 1])));
+            }
+            arena.grandstand.vertices = vertices;
+            arena.grandstand.RecalculateNormals();
+        }
+
+        System.Collections.IEnumerator ScatterBricks(Transform parent, int seed, float width)
+        {
+            var random = new System.Random(seed);
+            float Range(float min, float max) => Mathf.Lerp(min, max, (float)random.NextDouble());
+            const int rows = 4, columns = 3;
+            var pieces = new (Transform part, Vector3 start, Vector3 end, Vector3 spin)[rows * columns];
+            for (int i = 0; i < pieces.Length; i++)
+            {
+                int row = i / columns;
+                float along = ((i % columns + 0.5f) / columns - 0.5f) * width;
+                var start = new Vector3(-0.22f, 0.15f + row * 0.3f, along);
+                var size = new Vector3(Range(0.22f, 0.38f), Range(0.14f, 0.28f), width * Range(0.25f, 0.34f));
+                var part = Shape("Wall fragment", PrimitiveType.Cube, parent, start, size, row == rows - 1 ? ivory : wall);
+                float spread = Range(0.15f, 0.6f + row * 0.45f);
+                var end = new Vector3(-spread, size.y * 0.45f + Mathf.Max(0f, 0.5f - spread), along + Range(-0.28f, 0.28f));
+                var spin = new Vector3(180f + Range(-15f, 15f), Range(-240f, 240f), 180f + Range(-18f, 18f));
+                pieces[i] = (part.transform, start, end, spin);
+            }
+
+            for (float age = 0f; parent; age += Time.deltaTime)
+            {
+                float t = Mathf.Clamp01(age / 0.55f);
+                foreach (var (part, start, end, spin) in pieces)
+                {
+                    part.localPosition = Vector3.Lerp(start, end, t) + Vector3.up * (3f * t * (1f - t));
+                    part.localRotation = Quaternion.Euler(spin * t);
+                }
+                if (t >= 1f) yield break;
+                yield return null;
+            }
+        }
+
+        void RestoreWalls()
+        {
+            if (activeArena.rubble.Count == 0) return;
+            foreach (var debris in activeArena.rubble.Values) Destroy(debris);
+            activeArena.rubble.Clear();
+            activeArena.grandstand.vertices = activeArena.intactStand;
+            activeArena.grandstand.RecalculateNormals();
+        }
+
         void OnWallHit(Vector3 point)
         {
             if (!isActiveAndEnabled || entrance != null) return;
@@ -1344,9 +1413,12 @@ namespace BullFighting
                 barrier.localRotation = Quaternion.LookRotation(q - p);
                 barrier.localPosition = (p + q) * 0.5f + barrier.localRotation * Vector3.right * (thickness / 2f)
                     + Vector3.up * 0.55f;
-                barrier.gameObject.AddComponent<BoxCollider>().size = new Vector3(thickness, 1.4f, (q - p).magnitude + 0.12f);
+                var collider = barrier.gameObject.AddComponent<BoxCollider>();
+                collider.size = new Vector3(thickness, 1.4f, (q - p).magnitude + 0.12f);
                 // Keep collision behind the doors while leaving the entrance tunnel clear.
                 if (Opening(i)) continue;
+                // The first two quads are the ground-level wall and its trim.
+                arena.wallFaces.Add(collider, vertices.Count);
                 for (int tier = 0; tier < UpperRows; tier++)
                 {
                     float low = tier == 0 ? bottom : TierHeight(tier - 1);
@@ -1371,7 +1443,8 @@ namespace BullFighting
             var stand = new GameObject("Upper grandstand");
             stand.transform.SetParent(arena.root, false);
             var mesh = arena.grandstand = new Mesh { name = "Stepped grandstand", subMeshCount = 2 };
-            mesh.SetVertices(vertices);
+            arena.intactStand = vertices.ToArray();
+            mesh.vertices = arena.intactStand;
             mesh.SetTriangles(brick, 0);
             mesh.SetTriangles(trim, 1);
             mesh.RecalculateNormals();
@@ -1616,6 +1689,7 @@ namespace BullFighting
             if (motor)
             {
                 motor.WallHit -= OnWallHit;
+                motor.WallBreak -= BreakWall;
                 motor.TriggerEntered -= OnBullTrigger;
                 motor.RageChanged -= ShowRageChange;
             }

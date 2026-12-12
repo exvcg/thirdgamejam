@@ -7,6 +7,8 @@ namespace BullFighting
     public sealed class BullMotor : MonoBehaviour
     {
         public enum ControlMode { Mouse, Keyboard }
+        const float WallBreakSpeed = 10f;
+        internal event System.Action<Collider> WallBreak;
         public event System.Action<Vector3> WallHit;
         internal event System.Action<Collider> TriggerEntered;
         public event System.Action<int> RageChanged;
@@ -553,6 +555,9 @@ namespace BullFighting
             {
                 var contact = collision.GetContact(i);
                 if (contact.thisCollider != HeadCollider) continue;
+                // The physics solver may already have removed the speed toward the wall.
+                if (commandedVelocity.sqrMagnitude >= WallBreakSpeed * WallBreakSpeed)
+                    WallBreak?.Invoke(contact.otherCollider);
                 StartRecoil(Track.Center - body.position, tuning.ragePerWallHit);
                 WallHit?.Invoke(contact.point);
                 return;

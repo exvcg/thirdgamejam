@@ -15,6 +15,7 @@ namespace BullFighting
         }
 
         const int Size = 6;
+        const float SpinInterval = 5f;
         const float BaseGatherSpeed = 1.35f;
         readonly Member[] members = new Member[Size];
         readonly List<MatadorHoop> hoops = new();
@@ -48,7 +49,7 @@ namespace BullFighting
             root = original.Root.parent;
         }
 
-        public void Spawn()
+        public void Spawn(float firstSpinAt)
         {
             Count = members.Length;
             Finished = false;
@@ -72,7 +73,7 @@ namespace BullFighting
                 members[i].visual.gameObject.SetActive(true);
             }
             original.Root.gameObject.SetActive(false);
-            Stack();
+            Stack(firstSpinAt);
         }
 
         public void Reset()
@@ -89,7 +90,7 @@ namespace BullFighting
             Scattered = false;
         }
 
-        void Stack()
+        void Stack(float spinAt)
         {
             int slot = 0;
             foreach (var member in members)
@@ -106,7 +107,7 @@ namespace BullFighting
                 slot++;
             }
             Scattered = false;
-            nextSpin = Time.fixedTime + 5f;
+            nextSpin = spinAt;
         }
 
         public Vector3 Scatter(Vector3 wall)
@@ -170,14 +171,21 @@ namespace BullFighting
                     position = Vector3.MoveTowards(position, meeting, member.gatherSpeed * Time.fixedDeltaTime);
                 visual.SetPositionAndRotation(position, MatadorModel.FacingBull(position, bull.Position, visual.rotation));
                 if ((position - meeting).sqrMagnitude > 0.01f) together = false;
-                if (struck || !bull.DashTouches(position, 0.4f)) continue;
+                if (struck) continue;
+                if (!bull.DashTouches(position, 0.4f))
+                {
+                    // The last acrobat never stacks again, so attack from their landing spot.
+                    if (Count == 1 && !bull.Celebrating) Spin(position);
+                    continue;
+                }
+                CancelSpin();
                 member.alive = false;
                 Count--;
                 member.knockout = new MatadorFlight(hit, position, meeting, bull.DashDirection, radii, 0.35f, true);
                 struck = flying = true;
             }
             landed = t >= 1f;
-            if (together && Count > 1 && !flying) Stack();
+            if (together && Count > 1 && !flying) Stack(Time.fixedTime + SpinInterval);
             Finished = Count == 0 && !flying;
             return struck;
         }
@@ -212,7 +220,7 @@ namespace BullFighting
                     hoops.Add(winding);
                 }
                 releaseAt = Time.fixedTime + 1f;
-                nextSpin = Time.fixedTime + 5f;
+                nextSpin = Time.fixedTime + SpinInterval;
             }
             winding.Wind(position, releaseAt - Time.fixedTime);
             if (Time.fixedTime >= releaseAt)

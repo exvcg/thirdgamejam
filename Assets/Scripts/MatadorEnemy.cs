@@ -158,19 +158,15 @@ namespace BullFighting
 
         internal void BeginFight()
         {
-            if (IsTroupe) troupe.Spawn();
+            float firstSpecialAt = Time.fixedTime + 1f;
+            if (IsTroupe) troupe.Spawn(firstSpecialAt);
             StopAiming();
             zone.Clear();
             substituting = recovering = throwingStar = false;
             patternReadyAt = Time.fixedTime;
             if (Kind == Variant.Basic) nextTaunt = Time.fixedTime + settings.tauntInterval * (twinSide > 0 ? 1.5f : 1f);
-            float interval = Kind switch
-            {
-                Variant.Shotgun => settings.shotgunInterval,
-                Variant.Witch => settings.zoneInterval,
-                _ => float.PositiveInfinity
-            };
-            nextSpecial = Time.fixedTime + interval;
+            nextSpecial = Kind is Variant.Shotgun or Variant.Witch
+                ? firstSpecialAt : float.PositiveInfinity;
             if (IsGiant) ResetGiant();
             StartHopping(body.position);
         }

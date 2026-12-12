@@ -2,11 +2,16 @@ using UnityEngine;
 
 namespace BullFighting
 {
+    [DefaultExecutionOrder(-10)] // Set the steering target before BullMotor's physics step.
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
         public event System.Action Hit;
-        public bool InMotion => flight != null;
+        public event System.Action Dodged;
+        public bool InMotion => flight != null || flipping;
+        bool flipping;
+        Quaternion flipFacing;
+        float tauntEnds;
         MatadorFlight flight;
         BullHitTuning hitSettings;
         const float BodyHeight = 0.9f;
@@ -16,7 +21,7 @@ namespace BullFighting
         MatadorTuning settings;
         Rigidbody body;
         CapsuleCollider hitbox;
-        GameObject cape;
+        MatadorModel model;
         MatadorDashStreaks streaks;
         Vector2 arenaRadii;
         Vector3 spawn, from, to;
@@ -26,12 +31,12 @@ namespace BullFighting
         public int MaxHealth { get; private set; }
         public Vector3 HeadPosition => transform.position + Vector3.up * BodyHeight;
 
-        public void Initialize(MatadorTuning tuning, BullMotor player, GameObject redCape, Vector2 radii, BullHitTuning hit)
+        internal void Initialize(MatadorTuning tuning, BullMotor player, MatadorModel visual, Vector2 radii, BullHitTuning hit)
         {
             settings = tuning;
             hitSettings = hit;
             bull = player;
-            cape = redCape;
+            model = visual;
             arenaRadii = radii;
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
@@ -54,7 +59,14 @@ namespace BullFighting
             Health = MaxHealth;
             body.position = spawn;
             body.rotation = Quaternion.identity;
-            cape.SetActive(false);
+            bull.EndTaunt();
+            model.Cape.SetActive(false);
+            model.Pose(0f, 0f);
+            BeginFight();
+        }
+
+        internal void BeginFight()
+        {
             nextTaunt = Time.fixedTime + settings.tauntInterval;
             StartHopping(spawn);
         }
@@ -62,6 +74,7 @@ namespace BullFighting
         void StartHopping(Vector3 position)
         {
             flight = null;
+            flipping = false;
             hitbox.enabled = true;
             from = to = position;
             hopsInPattern = 0;
@@ -71,7 +84,15 @@ namespace BullFighting
 
         void FixedUpdate()
         {
-            if (InMotion)
+            if (flipping)
+            {
+                float t = MoveInArc(0.65f, 2.8f);
+                float spin = Mathf.SmoothStep(0f, 360f, t);
+                body.MoveRotation(flipFacing * Quaternion.AngleAxis(-spin, Vector3.right));
+                if (t >= 1f) StartHopping(to);
+                return;
+            }
+            if (flight != null)
             {
                 body.MovePosition(flight.Position);
                 if (Health == 0)
@@ -87,14 +108,67 @@ namespace BullFighting
                 }
                 return;
             }
+            if (bull.Provoked)
+            {
+                if (Time.fixedTime >= tauntEnds)
+                {
+                    EndTaunt();
+                    StartHopping(body.position);
+                }
+                else FaceBull();
+                return;
+            }
             if (Time.fixedTime >= nextTaunt)
             {
-                if (!bull.Provoked) bull.BeginTaunt(transform, settings.ragePerTaunt);
+                streaks.Stop();
+                var mark = body.position;
+                mark.y = spawn.y;
+                body.MovePosition(mark);
+                FaceBull();
+                model.Cape.SetActive(true);
+                model.Pose(0f, 1f);
+                bull.BeginTaunt(mark);
+                tauntEnds = Time.fixedTime + settings.tauntDuration;
                 nextTaunt = Time.fixedTime + settings.tauntInterval;
+                return;
             }
-            cape.SetActive(bull.Provoked);
             Hop();
         }
+
+        void FaceBull()
+        {
+            // The model faces local -Z.
+            var away = body.position - bull.transform.position;
+            away.y = 0f;
+            if (away.sqrMagnitude > 0.001f) body.MoveRotation(Quaternion.LookRotation(away));
+        }
+
+        void EndTaunt(int rageGain = 0)
+        {
+            model.Cape.SetActive(false);
+            model.Pose(0f, 0f);
+            bull.EndTaunt(rageGain);
+        }
+
+        void FlipOverBull()
+        {
+            flipping = true;
+            hitbox.enabled = false;
+            moveStarted = Time.fixedTime;
+            from = body.position;
+            flipFacing = Quaternion.LookRotation(bull.DashDirection);
+            to = from - bull.DashDirection * 4f;
+            var offset = to - transform.parent.position;
+            float scale = new Vector2(offset.x / (arenaRadii.x - 1f), offset.z / (arenaRadii.y - 1f)).magnitude;
+            if (scale > 1f)
+            {
+                to = transform.parent.position + offset / scale;
+                to.y = spawn.y;
+            }
+            EndTaunt(settings.ragePerTaunt);
+            Dodged?.Invoke();
+        }
+
         void Hop()
         {
             if (Time.fixedTime >= nextHop)
@@ -138,12 +212,14 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
-            // A forced taunt charge still releases control on contact, but deals no damage.
-            bull.EndTaunt();
             if (!bull.DashStep) return;
+            if (bull.Provoked)
+            {
+                FlipOverBull();
+                return;
+            }
             streaks.Stop();
             Health--;
-            cape.SetActive(false);
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
             flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii,

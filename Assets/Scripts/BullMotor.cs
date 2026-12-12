@@ -7,6 +7,7 @@ namespace BullFighting
     public sealed class BullMotor : MonoBehaviour
     {
         public enum ControlMode { Mouse, Keyboard }
+        public event System.Action<Vector3> WallHit;
         public ControlMode mode = ControlMode.Keyboard;
         public bool controlsEnabled = true;
         public BullTuning tuning;
@@ -36,8 +37,7 @@ namespace BullFighting
         float dashDuration;
         float dashDistance;
         Vector3 dashDirection;
-        Transform tauntTarget;
-        int pendingRage;
+        Vector3? tauntTarget;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -58,11 +58,15 @@ namespace BullFighting
         public Vector3 HeadDirection => Dashing ? dashDirection :
             AimDirection != Vector3.zero ? AimDirection : transform.forward;
         Rigidbody body;
+        Vector3 spawn;
+        Quaternion spawnRotation;
         bool focused = true;
 
         void Awake()
         {
             body = GetComponent<Rigidbody>();
+            spawn = body.position;
+            spawnRotation = body.rotation;
             body.useGravity = false;
             body.constraints = RigidbodyConstraints.FreezePositionY | RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
             body.interpolation = RigidbodyInterpolation.Interpolate;
@@ -76,15 +80,15 @@ namespace BullFighting
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            if (GameOver || Provoked) return;
-            AimDirection = Vector3.zero;
+            if (GameOver) return;
+            if (!Provoked) AimDirection = Vector3.zero;
             if (Braking)
             {
                 dashRemaining = 0f;
                 return;
             }
             if (Dashing || Circling || Recoiling || !controlsEnabled || !focused) return;
-            ReadSteering(keyboard);
+            if (!Provoked) ReadSteering(keyboard);
             if (keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
                 dashDirection = HeadDirection;
@@ -148,14 +152,11 @@ namespace BullFighting
             }
             if (Provoked)
             {
-                Vector3 direction = tauntTarget.position - body.position;
+                Vector3 direction = tauntTarget.Value - body.position;
                 direction.y = 0f;
                 AimDirection = direction.normalized;
-                body.angularVelocity = Vector3.zero;
-                if (AimDirection != Vector3.zero) body.MoveRotation(Quaternion.LookRotation(AimDirection));
-                commandedVelocity = Vector3.ClampMagnitude(direction / dt, MaxSpeed);
             }
-            else if (Braking)
+            if (Braking)
             {
                 body.angularVelocity = Vector3.zero;
                 commandedVelocity = Vector3.MoveTowards(body.linearVelocity, Vector3.zero,
@@ -278,29 +279,23 @@ namespace BullFighting
             if (Circling || Recoiling || collision.rigidbody != null) return;
             for (int i = 0; i < collision.contactCount; i++)
             {
-                if (Vector3.Dot(commandedVelocity, collision.GetContact(i).normal) >= 0f) continue;
-                EndTaunt();
+                var contact = collision.GetContact(i);
+                if (Vector3.Dot(commandedVelocity, contact.normal) >= 0f) continue;
                 dashRemaining = 0f;
                 float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
                 recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, MaxSpeed);
                 recoilDuration = recoilRemaining = tuning.recoilSeconds;
+                WallHit?.Invoke(contact.point);
                 return;
             }
         }
 
-        public void BeginTaunt(Transform target, int rageGain)
-        {
-            tauntTarget = target;
-            launchPending = false;
-            pendingRage = rageGain;
-            dashRemaining = recoilRemaining = 0f;
-        }
+        public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
-        public void EndTaunt()
+        public void EndTaunt(int rageGain = 0)
         {
             if (!Provoked) return;
-            AddRage(pendingRage);
-            pendingRage = 0;
+            AddRage(rageGain);
             tauntTarget = null;
             AimDirection = Vector3.zero;
         }
@@ -309,7 +304,6 @@ namespace BullFighting
         {
             launchPending = true;
             tauntTarget = null;
-            pendingRage = 0;
             rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             lap = null;
             DashStep = false;
@@ -317,9 +311,9 @@ namespace BullFighting
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
-            body.position = new Vector3(-6f, 0.7f, 0f);
+            body.position = spawn;
             lastPosition = body.position;
-            body.rotation = Quaternion.Euler(0f, 90f, 0f);
+            body.rotation = spawnRotation;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
         }

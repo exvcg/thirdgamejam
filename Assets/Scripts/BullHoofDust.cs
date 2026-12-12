@@ -65,6 +65,22 @@ namespace BullFighting
             }
         }
 
+        public void Stamp(int pair) => EmitStep(medium, pair, motor.transform.forward);
+
+        void EmitStep(ParticleSystem system, int pair, Vector3 forward)
+        {
+            int count = Mathf.RoundToInt(system.emission.GetBurst(0).count.constantMax);
+            for (int i = 0; i < 2; i++)
+            {
+                var foot = feet[pair, i];
+                var position = foot.TransformPoint(new Vector3(0f, -0.5f, 0f));
+                var outward = motor.transform.right * (i == 0 ? -1f : 1f);
+                var direction = outward - forward * 0.75f;
+                system.transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction));
+                system.Emit(count);
+            }
+        }
+
         public void Clear()
         {
             weak.Clear();

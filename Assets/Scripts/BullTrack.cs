@@ -1,0 +1,68 @@
+using UnityEngine;
+
+namespace BullFighting
+{
+    // Distances run along the same closed polyline used for the sand marking.
+    internal sealed class BullTrack
+    {
+        readonly Vector3[] points;
+        readonly float[] distances;
+        public readonly Vector3 Center;
+        public float Length => distances[points.Length];
+
+        public BullTrack(Vector3 center, Vector3[] vertices)
+        {
+            Center = center;
+            points = vertices;
+            distances = new float[points.Length + 1];
+            for (int i = 0; i < points.Length; i++)
+                distances[i + 1] = distances[i] + Vector3.Distance(points[i], Next(i));
+        }
+
+        Vector3 Next(int i) => points[(i + 1) % points.Length];
+
+        public float NearestDistance(Vector3 position)
+        {
+            float best = float.PositiveInfinity;
+            float distance = 0f;
+            for (int i = 0; i < points.Length; i++)
+            {
+                Vector3 edge = Next(i) - points[i];
+                Vector3 offset = position - points[i];
+                float t = Mathf.Clamp01(Vector3.Dot(offset, edge) / edge.sqrMagnitude);
+                float error = (offset - edge * t).sqrMagnitude;
+                if (error >= best) continue;
+                best = error;
+                distance = Mathf.Lerp(distances[i], distances[i + 1], t);
+            }
+            return distance;
+        }
+
+        public Vector3 ClockwiseTangent(float distance) =>
+            (Sample(distance - 0.1f) - Sample(distance + 0.1f)).normalized;
+
+        public float ClockwiseArcLength(float start, float degrees)
+        {
+            // Intersect the requested exit ray with the oval, not a fraction of its perimeter.
+            Vector3 normal = Quaternion.AngleAxis(degrees + 90f, Vector3.up) * (Sample(start) - Center);
+            for (int i = 0; i < points.Length; i++)
+            {
+                float a = Vector3.Dot(points[i] - Center, normal);
+                float b = Vector3.Dot(Next(i) - Center, normal);
+                if (a <= 0f || b > 0f) continue;
+                float exit = Mathf.Lerp(distances[i], distances[i + 1], a / (a - b));
+                return Mathf.Repeat(start - exit, Length);
+            }
+            return Length * degrees / 360f;
+        }
+
+        public Vector3 Sample(float distance)
+        {
+            distance = Mathf.Repeat(distance, Length);
+            int i = 0;
+            while (i < points.Length - 1 && distances[i + 1] < distance) i++;
+            float t = Mathf.InverseLerp(distances[i], distances[i + 1], distance);
+            return Vector3.Lerp(points[i], Next(i), t);
+        }
+    }
+}

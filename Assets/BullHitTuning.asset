@@ -16,9 +16,9 @@ MonoBehaviour:
   shakeAmplitude: 0.18
   shakeSeconds: 0.2
   shakeFrequency: 18
-  totalSeconds: 2
-  flightSeconds: 1.8
+  totalSeconds: 0.5
+  flightSeconds: 0.3
   flightHeight: 4.5
   landingDistance: 4
   knockoutHeight: 30
-  circleRadius: 1.35
+  lapSeconds: 1.4117647

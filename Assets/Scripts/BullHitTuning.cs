@@ -14,17 +14,18 @@ namespace BullFighting
         [Range(1f, 40f)] public float shakeFrequency = 18f;
 
         [Header("Matador knockback")]
-        [Tooltip("Impact to landing and one bull lap, excluding hit stop.")]
-        [Min(0.2f)] public float totalSeconds = 3.6f;
+        [Tooltip("Impact to matador landing, excluding hit stop.")]
+        [Min(0.2f)] public float totalSeconds = 0.5f;
         [Tooltip("Wall bounce to landing. The remaining time is spent reaching the wall.")]
-        [Min(0.1f)] public float flightSeconds = 3.4f;
+        [Min(0.1f)] public float flightSeconds = 0.3f;
         [Min(0f)] public float flightHeight = 4.5f;
         [Min(1f)] public float landingDistance = 4f;
         [Tooltip("Vertical distance on a finishing hit. The matador exits without landing.")]
         [Min(1f)] public float knockoutHeight = 30f;
 
-        [Header("Bull walk")]
-        [Range(0.8f, 3f)] public float circleRadius = 1.35f;
+        [Header("Bull lap")]
+        [Tooltip("Full-lap equivalent for speed. The bull turns inward after 150 degrees.")]
+        [Min(0.5f)] public float lapSeconds = 1.2f / 0.85f;
 
         void OnValidate()
         {

@@ -2,7 +2,6 @@ using UnityEngine;
 
 namespace BullFighting
 {
-    // Both actors sample the same physics clock. Neither depends on script execution order.
     public sealed class MatadorFlight
     {
         readonly double started;
@@ -11,8 +10,6 @@ namespace BullFighting
         readonly bool knockout;
         readonly Vector3 launchDirection;
         public readonly Vector3 tumbleAxis;
-        public readonly Vector3 circleCenter;
-        public readonly float circleRadius;
 
         float Elapsed => (float)(Time.fixedTimeAsDouble - started) + 0.000001f;
         public float Progress => Mathf.Clamp01(Elapsed / duration);
@@ -38,11 +35,10 @@ namespace BullFighting
             float step = Time.fixedDeltaTime;
             duration = Mathf.Max(2, Mathf.RoundToInt(settings.totalSeconds / step)) * step;
             this.knockout = knockout;
-            circleRadius = settings.circleRadius;
             start = position;
             var origin = new Vector3(position.x, ground.y, position.z);
             var center = ground;
-            float margin = circleRadius + 1.2f;
+            const float margin = 2.55f;
             Vector3 InsideArena(Vector3 point)
             {
                 var offset = point - center;
@@ -50,7 +46,6 @@ namespace BullFighting
                 float limit = 1f - margin / Mathf.Min(radii.x, radii.y);
                 return radius > limit ? center + offset * (limit / radius) : point;
             }
-            circleCenter = InsideArena(origin);
             if (knockout)
             {
                 // Finish at the apex, without a wall sweep or a return to the arena.

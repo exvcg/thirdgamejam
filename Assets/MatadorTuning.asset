@@ -18,6 +18,7 @@ MonoBehaviour:
   ragePerTaunt: 50
   hopInterval: 0.5
   stepDistance: 1
+  largeStepMultiplier: 5
   hopHeight: 0.35
   knockbackSpeed: 24
   flightSeconds: 2

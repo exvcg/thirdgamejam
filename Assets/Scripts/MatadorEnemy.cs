@@ -9,9 +9,11 @@ namespace BullFighting
         public enum Variant { Basic, Harpoon, Rear }
         public event System.Action Hit;
         public event System.Action Dodged;
+        public event System.Action DashDodged;
         public bool InMotion => flight != null || flipping;
         bool flipping;
         Quaternion flipFacing;
+        Vector3 flipAxis;
         float tauntEnds;
         MatadorFlight flight;
         BullHitTuning hitSettings;
@@ -110,6 +112,27 @@ namespace BullFighting
             StartHopping(body.position);
         }
 
+        internal Collider StandForFinalCharge()
+        {
+            // The arena can be empty after a knockout or while a rear spawn is blocked.
+            if (!gameObject.activeSelf || Health == 0) TrySpawn(Variant.Basic);
+            streaks.Stop();
+            StopAiming();
+            harpoon.gameObject.SetActive(false);
+            // Finish an existing dodge before enabling body contact again.
+            if (!flipping)
+            {
+                var mark = body.position;
+                mark.y = spawn.y;
+                body.position = mark;
+                StartHopping(mark);
+                FaceBull(mark);
+            }
+            model.Cape.SetActive(true);
+            model.Pose(0f, 1f);
+            return hitbox;
+        }
+
         void StartHopping(Vector3 position)
         {
             flight = null;
@@ -136,14 +159,20 @@ namespace BullFighting
 
             if (flipping)
             {
-                float t = MoveInArc(0.65f, 2.8f);
+                bool sideways = flipAxis.z != 0f;
+                float t = sideways ? MoveInArc(0.45f, 1.35f) : MoveInArc(0.65f, 2.8f);
                 float spin = Mathf.SmoothStep(0f, 360f, t);
-                body.MoveRotation(flipFacing * Quaternion.AngleAxis(-spin, Vector3.right));
+                body.MoveRotation(flipFacing * Quaternion.AngleAxis(spin, flipAxis));
                 if (t >= 1f)
                 {
                     StartHopping(to);
                     patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
                 }
+                return;
+            }
+            if (bull.RageFull)
+            {
+                FaceBull();
                 return;
             }
             if (flight != null)
@@ -168,6 +197,7 @@ namespace BullFighting
                 nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
                 return;
             }
+            if (!bull.Dashing && TrySideFlip()) return;
             if (bull.Provoked)
             {
                 if (Time.fixedTime >= tauntEnds)
@@ -315,14 +345,46 @@ namespace BullFighting
             patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
         }
 
+        bool TrySideFlip()
+        {
+            // The head extends beyond the bull's body collider. Its pivot is on the top face.
+            var head = bull.head;
+            if (!head) return false;
+            Vector3 center = head.TransformPoint(0f, -0.28f, 0.1f);
+            const float radius = 0.4f;
+            if ((hitbox.ClosestPoint(center) - center).sqrMagnitude > radius * radius) return false;
+
+            Vector3 forward = Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized;
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            float side = Vector3.Dot(body.position - center, right) >= 0f ? 1f : -1f;
+            Vector3 step = right * 3f;
+            if (!IsInsideArena(body.position + side * step)) side = -side;
+
+            streaks.Stop();
+            StopAiming();
+            BeginFlip(forward, side * step, -side * Vector3.forward);
+            EndTaunt();
+            Dodged?.Invoke();
+            return true;
+        }
+
         void FlipOverBull()
+        {
+            BeginFlip(bull.DashDirection, -bull.DashDirection * 4f, Vector3.left);
+            EndTaunt(settings.ragePerTaunt);
+            DashDodged?.Invoke();
+        }
+
+        void BeginFlip(Vector3 forward, Vector3 displacement, Vector3 axis)
         {
             flipping = true;
             hitbox.enabled = false;
             moveStarted = Time.fixedTime;
             from = body.position;
-            flipFacing = Quaternion.LookRotation(bull.DashDirection);
-            to = from - bull.DashDirection * 4f;
+            flipFacing = Quaternion.LookRotation(forward);
+            flipAxis = axis;
+            to = from + displacement;
+            to.y = spawn.y;
             var offset = to - transform.parent.position;
             float scale = new Vector2(offset.x / (arenaRadii.x - 1f), offset.z / (arenaRadii.y - 1f)).magnitude;
             if (scale > 1f)
@@ -330,8 +392,6 @@ namespace BullFighting
                 to = transform.parent.position + offset / scale;
                 to.y = spawn.y;
             }
-            EndTaunt(settings.ragePerTaunt);
-            Dodged?.Invoke();
         }
 
         void Hop()
@@ -377,7 +437,7 @@ namespace BullFighting
         void TryHit(Collider other)
         {
             if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
-            if (!bull.DashStep) return;
+            if (bull.RageFull || !bull.DashStep) return;
             if (bull.Provoked)
             {
                 FlipOverBull();

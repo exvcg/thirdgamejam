@@ -27,7 +27,7 @@ namespace BullFighting
         public bool Recoiling => recoilRemaining > 0f;
         bool brakeHeld;
         bool launchPending;
-        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Circling && !GameOver;
+        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Circling && !RageFull;
         public bool Dashing => dashRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         public bool DashStep { get; private set; }
@@ -44,6 +44,8 @@ namespace BullFighting
         Vector3 exitPoint, turnControl;
         readonly float[] returnDistances = new float[49];
         int approachSteps, circleStep;
+        const float DashCooldownSeconds = 1f;
+        float nextDashTime;
         float dashRemaining;
         float dashDuration;
         float dashDistance;
@@ -54,7 +56,11 @@ namespace BullFighting
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
-        public bool GameOver => Rage >= tuning.maxRage;
+        public bool RageFull => Rage >= tuning.maxRage;
+        public bool GameOver { get; internal set; }
+        internal bool DefeatContact { get; private set; }
+        Collider finalTarget;
+        float chargeAge;
         public int RageStage => Rage >= tuning.stage3Rage ? 3 : Rage >= tuning.stage2Rage ? 2 : 1;
         public float MaxSpeed => RageStage switch
         {
@@ -95,11 +101,10 @@ namespace BullFighting
 
         void Update()
         {
-            if (Circling) return;
+            if (RageFull || Circling) return;
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
-            if (GameOver) return;
             if (!Provoked) AimDirection = Vector3.zero;
             if (Braking)
             {
@@ -107,8 +112,9 @@ namespace BullFighting
                 return;
             }
             if (Recoiling || !controlsEnabled || !focused) return;
-            if (!Dashing && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            if (!Dashing && keyboard != null && keyboard.spaceKey.wasPressedThisFrame && Time.time >= nextDashTime)
             {
+                nextDashTime = Time.time + DashCooldownSeconds;
                 // Lock distance before the dash adds rage or a hit reduces it.
                 int steps = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / Time.fixedDeltaTime));
                 dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
@@ -158,10 +164,9 @@ namespace BullFighting
             if (displacement.sqrMagnitude > 0.0001f * dt * dt)
                 AddRage(tuning.ragePerMovingSecond * dt);
             lastPosition = body.position;
-            if (GameOver)
+            if (RageFull)
             {
-                body.linearVelocity = body.angularVelocity = Vector3.zero;
-                DashStep = false;
+                StepFinalCharge(dt);
                 return;
             }
             DashStep = Dashing;
@@ -226,6 +231,46 @@ namespace BullFighting
             body.linearVelocity = commandedVelocity;
         }
 
+        internal void BeginFinalCharge(Collider target)
+        {
+            ClearMatadorEffects();
+            finalTarget = target;
+            chargeAge = dashRemaining = recoilRemaining = 0f;
+            DashStep = brakeHeld = false;
+            commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+            AimDirection = Vector3.zero;
+        }
+
+        void StepFinalCharge(float dt)
+        {
+            DashStep = false;
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+            // The arena assigns the target in LateUpdate. A taunt dodge can still be airborne.
+            if (!finalTarget || DefeatContact) return;
+            Vector3 gap = finalTarget.transform.position - body.position;
+            gap.y = 0f;
+            if (gap.sqrMagnitude < 0.000001f) return;
+            AimDirection = gap.normalized;
+            var facing = Quaternion.LookRotation(AimDirection);
+            body.MoveRotation(Quaternion.RotateTowards(body.rotation, facing, 720f * dt));
+            if (!finalTarget.enabled) return;
+            chargeAge += dt;
+            if (chargeAge < 0.2f || Quaternion.Angle(body.rotation, facing) > 15f) return;
+            // Follow a straight line even from a standstill. Never step past the trigger.
+            float speed = Mathf.Min(MaxSpeed, 6f + (chargeAge - 0.2f) * 22f);
+            body.linearVelocity = Vector3.ClampMagnitude(gap / dt, speed);
+        }
+
+        void OnTriggerEnter(Collider other) => CheckDefeatContact(other);
+        void OnTriggerStay(Collider other) => CheckDefeatContact(other);
+
+        void CheckDefeatContact(Collider other)
+        {
+            if (other != finalTarget || DefeatContact) return;
+            DefeatContact = true;
+            body.linearVelocity = body.angularVelocity = Vector3.zero;
+        }
+
         internal void BeginCircle(float lapSeconds)
         {
             Circling = true;
@@ -252,7 +297,7 @@ namespace BullFighting
             takeoffControl = takeoff + dashDirection * Mathf.Min(1.8f, gap * 0.3f);
             landingControl = entryPoint - tangent * (trackSpeed * approachSteps * dt / 3f);
 
-            float arc = Track.ClockwiseArcLength(entryDistance, 200f);
+            float arc = Track.ClockwiseArcLength(entryDistance, 150f);
             arcSeconds = arc / trackSpeed;
             float exitDistance = entryDistance - arc;
             exitPoint = Track.Sample(exitDistance);
@@ -381,7 +426,7 @@ namespace BullFighting
 
         void TryStartRecoil(Collision collision)
         {
-            if (Circling || Recoiling || collision.rigidbody != null) return;
+            if (RageFull || Circling || Recoiling || collision.rigidbody != null) return;
             for (int i = 0; i < collision.contactCount; i++)
             {
                 var contact = collision.GetContact(i);
@@ -428,10 +473,14 @@ namespace BullFighting
         public void ResetBull()
         {
             ClearMatadorEffects();
+            finalTarget = null;
+            DefeatContact = GameOver = false;
+            brakeHeld = false;
             launchPending = true;
             rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             DashStep = false;
             dashRemaining = 0f;
+            nextDashTime = 0f;
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;

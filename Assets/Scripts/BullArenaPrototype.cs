@@ -98,6 +98,7 @@ namespace BullFighting
         float impactAge = float.PositiveInfinity;
         // Only a damaging hit animates the health bar.
         float rageDrainStart = float.NegativeInfinity;
+        float rageGainStart = float.NegativeInfinity;
         float rageLeadFrom, rageFillFrom;
         BullRageVignette rageVignette;
         BullDashFocus dashFocus;
@@ -681,6 +682,7 @@ namespace BullFighting
             RestBullModel();
             ragePopups.Clear();
             rageDrainStart = float.NegativeInfinity;
+            rageGainStart = float.NegativeInfinity;
             rageVignette.Reset(motor.RageStage);
             dashFocus.Reset();
             tauntMark.gameObject.SetActive(false);
@@ -981,6 +983,7 @@ namespace BullFighting
         void ShowRageChange(int delta)
         {
             if (entrance != null || !isActiveAndEnabled) return;
+            if (delta > 0) rageGainStart = Time.unscaledTime;
             ragePopups.Add((Time.unscaledTime, delta.ToString("+0;-0"),
                 delta > 0 ? new Color(1f, 0.16f, 0.12f) : Color.white));
         }
@@ -1030,6 +1033,7 @@ namespace BullFighting
 
         void BeginRageDrain(float before)
         {
+            rageGainStart = float.NegativeInfinity;
             // Resume both edges where they were when another spectator was hit.
             float now = Time.unscaledTime;
             (rageLeadFrom, rageFillFrom) = RageEdges(before, now - rageDrainStart);
@@ -1048,6 +1052,24 @@ namespace BullFighting
             return (Drain(rageLeadFrom, elapsed), Drain(rageFillFrom, elapsed - delay));
         }
 
+        (Color frame, Color track, Color accent) RageColors(float now)
+        {
+            Color accent = motor.RageStage switch
+            {
+                3 => new Color32(245, 45, 36, 255),
+                2 => new Color32(255, 133, 15, 255),
+                _ => new Color32(255, 226, 46, 255)
+            };
+            Color ink = new Color32(33, 15, 25, 255);
+            float drainFlash = 1f - Mathf.SmoothStep(0f, 1f, (now - rageDrainStart) / 0.18f);
+            float gainFlash = 1f - Mathf.SmoothStep(0f, 1f, (now - rageGainStart) / 0.24f);
+            // Flash the whole frame so even a nearly empty or already-red bar reads clearly.
+            Color frame = Color.Lerp(ink, Color.white, drainFlash);
+            return (Color.Lerp(frame, new Color32(255, 24, 24, 255), gainFlash),
+                Color.Lerp(new Color32(82, 47, 46, 255), new Color32(152, 16, 22, 255), gainFlash),
+                Color.Lerp(accent, new Color32(255, 66, 58, 255), gainFlash));
+        }
+
         void DrawRage()
         {
             DrawRageChanges();
@@ -1056,13 +1078,7 @@ namespace BullFighting
             float elapsed = Time.unscaledTime - rageDrainStart;
             var (lead, fill) = RageEdges(motor.Rage, elapsed);
             float fraction = Mathf.Clamp01(fill / capacity);
-            Color accent = motor.RageStage switch
-            {
-                3 => new Color32(245, 45, 36, 255),
-                2 => new Color32(255, 133, 15, 255),
-                _ => new Color32(255, 226, 46, 255)
-            };
-            Color ink = new Color32(33, 15, 25, 255);
+            var (frame, track, accent) = RageColors(Time.unscaledTime);
             float scale = Mathf.Min(Screen.width / 600f, Mathf.Clamp(Screen.height / 900f, 0.65f, 1.6f));
             float center = Screen.width * 0.5f;
             float top = Screen.height - 98f * scale;
@@ -1070,9 +1086,8 @@ namespace BullFighting
                 new Rect(center + x * scale, top + y * scale, w * scale, h * scale);
 
             const float width = 420f, left = -width / 2;
-            float flash = 1f - Mathf.SmoothStep(0f, 1f, elapsed / 0.18f);
-            Fill(Box(left - 6, -6, width + 12, 38), Color.Lerp(ink, Color.white, flash));
-            Fill(Box(left, 0, width, 26), new Color32(82, 47, 46, 255));
+            Fill(Box(left - 6, -6, width + 12, 38), frame);
+            Fill(Box(left, 0, width, 26), track);
             Fill(Box(left, 0, width * fraction, 26), accent);
             Fill(Box(left, 1, width * fraction, 4), new Color(1, 1, 1, 0.28f));
             Fill(Box(left, 21, width * fraction, 5), new Color(0.3f, 0, 0, 0.24f));

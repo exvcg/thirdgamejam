@@ -20,6 +20,7 @@ namespace BullFighting
         Vector2 arenaRadii;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
+        int hopsInPattern;
         public int Health { get; private set; }
 
         public void Initialize(MatadorTuning tuning, BullMotor player, GameObject redCape, Vector2 radii, BullHitTuning hit)
@@ -56,6 +57,7 @@ namespace BullFighting
             flight = null;
             hitbox.enabled = true;
             from = to = position;
+            hopsInPattern = 0;
             moveStarted = Time.fixedTime - settings.hopInterval;
             nextHop = Time.fixedTime + settings.hopInterval;
         }
@@ -85,15 +87,18 @@ namespace BullFighting
             if (Time.fixedTime >= nextHop)
             {
                 from = to;
+                float distance = settings.stepDistance;
+                if (hopsInPattern == 2) distance *= settings.largeStepMultiplier;
+                hopsInPattern = (hopsInPattern + 1) % 3;
                 float angle = Random.value * Mathf.PI * 2f;
-                var step = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * settings.stepDistance;
+                var step = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance;
                 // Keep the entire hitbox inside the oval, including near the wall.
                 var offset = from - transform.parent.position;
                 Vector3 candidate = offset + step;
                 float x = candidate.x / (arenaRadii.x - 1f);
                 float z = candidate.z / (arenaRadii.y - 1f);
                 if (x * x + z * z > 1f)
-                    step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), settings.stepDistance);
+                    step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), distance);
                 to = from + step;
                 moveStarted = Time.fixedTime;
                 nextHop = moveStarted + settings.hopInterval;

@@ -16,6 +16,7 @@ namespace BullFighting
         [Header("Hop")]
         [Min(0.1f)] public float hopInterval = 0.5f;
         [Min(0.1f)] public float stepDistance = 1f;
+        [Min(1f)] public float largeStepMultiplier = 5f;
         [Min(0f)] public float hopHeight = 0.35f;
     }
 }

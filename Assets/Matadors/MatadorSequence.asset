@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d879ff312e0f435ebff0afa351a876f0, type: 3}
+  m_Name: MatadorSequence
+  m_EditorClassIdentifier:
+  stages:
+  - {fileID: 11400000, guid: 9bf8218c188e4395825c5f00cc32b3e9, type: 2}
+  - {fileID: 11400000, guid: a9287f836fe54168b11b395046f9272e, type: 2}
+  - {fileID: 11400000, guid: 572b7fa8e6cc43f081a077305f537f80, type: 2}
+  - {fileID: 11400000, guid: 36991bf48c3e4951b9f3a90496edbe80, type: 2}
+  - {fileID: 11400000, guid: 5712b97b7b7444e58f67818d1c4c9edf, type: 2}
+  - {fileID: 11400000, guid: bed1e12c081f4d158668c80218d2b489, type: 2}
+  victoryTitle: VICTORY!
+  victorySeconds: 2.5

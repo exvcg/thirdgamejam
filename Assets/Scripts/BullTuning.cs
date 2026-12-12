@@ -24,6 +24,8 @@ namespace BullFighting
         [Min(0)] public float ragePerDash = 10f;
         [Min(0)] public float ragePerWallHit = 30f;
         [Min(0)] public float rageReductionPerHit = 50f;
+        [Tooltip("스탠딩 관중이나 도망가는 관중을 맞혔을 때 한 명당 감소하는 분노입니다.")]
+        [Min(0)] public float rageReductionPerSpectator = 2f;
         [Min(1)] public float stage2Rage = 150f;
         [Min(1)] public float stage3Rage = 200f;
         [Min(1)] public float stage2Speed = 33f;
@@ -42,6 +44,7 @@ namespace BullFighting
         [Header("Wall impact")]
         [Range(0, 1)] public float reboundRatio = 0.65f;
         [Min(0)] public float minimumReboundSpeed = 3f;
-        [Range(0, 5)] public float recoilSeconds = 1.5f;
+        [Range(0, 5)] public float recoilSeconds = 0.75f;
+        [Range(0, 5)] public float shotgunRecoilSeconds = 1.5f;
     }
 }

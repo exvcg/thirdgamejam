@@ -12,13 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7192770ae61a4903bab31cdd162585bb, type: 3}
   m_Name: BullHitTuning
   m_EditorClassIdentifier: 
-  hitStopSeconds: 0.2
+  hitStopSeconds: 0.3
   shakeAmplitude: 0.18
   shakeSeconds: 0.2
   shakeFrequency: 18
-  totalSeconds: 0.5
-  flightSeconds: 0.3
+  totalSeconds: 1.5
+  flightSeconds: 1.2
   flightHeight: 4.5
-  landingDistance: 6
+  landingDistance: 7
   knockoutHeight: 30
-  lapSeconds: 2.344
+  lapSeconds: 3

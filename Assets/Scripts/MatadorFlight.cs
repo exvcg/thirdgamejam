@@ -7,6 +7,7 @@ namespace BullFighting
         readonly double started;
         readonly float duration, wallTime, height;
         readonly Vector3 start, wall, landing;
+        Vector3? pendingWallHit;
         readonly bool knockout;
         readonly Vector3 launchDirection;
         public readonly Vector3 tumbleAxis;
@@ -38,6 +39,14 @@ namespace BullFighting
             float dot = Vector2.Dot(start, step);
             float discriminant = dot * dot + step.sqrMagnitude * (1f - start.sqrMagnitude);
             return Mathf.Max(0f, (Mathf.Sqrt(Mathf.Max(0f, discriminant)) - dot) / step.sqrMagnitude);
+        }
+
+        internal bool TryConsumeWallHit(out Vector3 point)
+        {
+            point = pendingWallHit.GetValueOrDefault();
+            if (!pendingWallHit.HasValue || Elapsed < wallTime) return false;
+            pendingWallHit = null;
+            return true;
         }
 
         public MatadorFlight(BullHitTuning settings, Vector3 position, Vector3 ground, Vector3 direction,
@@ -73,9 +82,12 @@ namespace BullFighting
             else foreach (var hit in Physics.SphereCastAll(origin, bodyRadius, direction, distance,
                          Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
             {
-                if (!hit.rigidbody) distance = Mathf.Min(distance, hit.distance);
+                if (hit.rigidbody || hit.distance >= distance) continue;
+                distance = hit.distance;
+                pendingWallHit = hit.point;
             }
             wall = origin + direction * distance;
+            if (useFence) pendingWallHit = wall;
             var inward = (center - wall).normalized;
             var bounce = Quaternion.AngleAxis(Random.Range(-35f, 35f), Vector3.up) * inward;
             landing = InsideArena(wall + bounce * (settings.landingDistance * Random.Range(0.75f, 1.25f)));

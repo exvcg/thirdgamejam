@@ -8,6 +8,7 @@ namespace BullFighting
         [Header("Starting health (inclusive)")]
         [Min(1)] public int minimumHealth = 3;
         [Min(1)] public int maximumHealth = 5;
+        [Min(1)] public int counterHealth = 1;
 
         [Header("Taunt")]
         [Min(0.1f)] public float tauntInterval = 10f;

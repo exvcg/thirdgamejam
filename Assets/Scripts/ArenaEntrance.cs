@@ -30,10 +30,11 @@ namespace BullFighting
         readonly AudioClip gate = Resources.Load<AudioClip>("EntranceAudio/Gate");
         readonly AudioClip hoof = Resources.Load<AudioClip>("EntranceAudio/Hoof");
         readonly AudioClip cloth = Resources.Load<AudioClip>("EntranceAudio/Cloth");
+        readonly bool walkBull;
         float time;
 
         public ArenaEntrance(ArenaGates gates, Camera camera, BullCameraTuning tuning, Vector2 radii,
-            MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs, BullHoofDust dust)
+            MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs, BullHoofDust dust, bool walkBull)
         {
             this.gates = gates;
             this.camera = camera;
@@ -49,11 +50,12 @@ namespace BullFighting
             rest = legs.ConvertAll(leg => leg.localPosition).ToArray();
             originalFov = camera.fieldOfView;
             banners = new EntranceBanners(camera);
-            tunnel = gates.OpenTunnel();
+            this.walkBull = walkBull;
+            if (walkBull) tunnel = gates.OpenTunnel();
             sound = bull.gameObject.AddComponent<AudioSource>();
             sound.playOnAwake = false;
             matador.Cape.SetActive(true);
-            bull.localPosition = Vector3.back * WalkDistance;
+            if (walkBull) bull.localPosition = Vector3.back * WalkDistance;
             camera.orthographic = false;
             RevealMatador();
         }
@@ -62,6 +64,8 @@ namespace BullFighting
         {
             float before = time;
             time += dt;
+            // Later rounds cut straight from the gate reveal to the wide shot.
+            if (!walkBull && before < BullTime && time >= BullTime) time += WideTime - BullTime;
             if (time >= EndTime) return false;
             if (before < DoorTime && time >= DoorTime) sound.PlayOneShot(gate, 0.72f);
             if (before < BullTime && time >= BullTime)
@@ -74,7 +78,7 @@ namespace BullFighting
             if (before < WideTime && time >= WideTime)
             {
                 RestBull();
-                tunnel.SetActive(false);
+                if (tunnel) tunnel.SetActive(false);
                 gates.Close();
                 camera.orthographic = true;
             }

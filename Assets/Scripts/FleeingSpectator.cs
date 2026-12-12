@@ -142,7 +142,7 @@ namespace BullFighting
                 : Vector3.MoveTowards(approach, exit, finalLeg);
             Quaternion facing = Quaternion.Slerp(runFacing, exitFacing, Mathf.InverseLerp(-0.5f, 0.5f, finalLeg));
             float remaining = distanceToDoor - distance;
-            door?.Swing(95f * Mathf.SmoothStep(0f, 1f, (4f - remaining) / 1.5f));
+            door?.RequestOpening(95f * Mathf.SmoothStep(0f, 1f, (4f - remaining) / 1.5f));
             target.enabled = remaining > (door != null ? 0.6f : 2f);
             float tremble = Mathf.Sin(age * 68f);
             float stride = Mathf.Sin(distance * 6f);
@@ -173,12 +173,11 @@ namespace BullFighting
             age = 0f;
             Vector3 direction = transform.parent.InverseTransformDirection(worldDirection.normalized);
             flight = new SpectatorFlight(transform, direction, 24f, 720f);
-            bull.OnDashHit();
+            bull.OnSpectatorHit();
         }
 
         public void Remove()
         {
-            door?.Swing(0f);
             gameObject.SetActive(false);
             Destroy(gameObject);
         }

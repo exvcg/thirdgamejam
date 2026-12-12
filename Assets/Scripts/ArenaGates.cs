@@ -15,6 +15,16 @@ namespace BullFighting
                 this.hinge = hinge;
             }
 
+            float requestedAngle;
+
+            public void RequestOpening(float degrees) => requestedAngle = Mathf.Max(requestedAngle, degrees);
+
+            public void ApplyRequest()
+            {
+                Swing(requestedAngle);
+                requestedAngle = 0f;
+            }
+
             public void Swing(float degrees)
                 => hinge.localRotation = Quaternion.Euler(0f, Mathf.Max(0f, degrees), 0f);
         }
@@ -89,6 +99,11 @@ namespace BullFighting
         }
 
         public void Swing(float degrees) => doors[0].Swing(degrees);
+
+        public void ApplyRunnerRequests()
+        {
+            foreach (var door in doors) door.ApplyRequest();
+        }
 
         public void Close()
         {

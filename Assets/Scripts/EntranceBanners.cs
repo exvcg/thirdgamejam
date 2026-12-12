@@ -71,6 +71,15 @@ namespace BullFighting
             Draw(name, nameFont, center, length, length * 0.2f, 45f, progress);
         }
 
+        public void DrawVictory(string title, float progress)
+        {
+            float width = canvas.worldCamera.pixelWidth;
+            float height = canvas.worldCamera.pixelHeight;
+            Draw(string.IsNullOrWhiteSpace(title) ? "VICTORY!" : title, nameFont,
+                Vector2.up * (height * 0.27f), width * 1.12f, Mathf.Min(height * 0.24f, width * 0.2f),
+                0f, Mathf.Clamp01((progress - 0.2f) * 2f) * 0.6f);
+        }
+
         public void DrawStart(float progress)
         {
             float width = canvas.worldCamera.pixelWidth;

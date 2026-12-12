@@ -5,6 +5,7 @@ namespace BullFighting
     public sealed class DummyMatador : MonoBehaviour
     {
         public event System.Action Hit;
+        public event System.Action<Vector3> WallHit;
         public bool InMotion => flight != null;
         MatadorFlight flight;
         BullHitTuning tuning;
@@ -43,6 +44,7 @@ namespace BullFighting
             var position = flight.Position;
             position.y = spawn.y;
             transform.position = position;
+            if (flight.TryConsumeWallHit(out var point)) WallHit?.Invoke(point);
             model.localPosition = Vector3.up * (0.9f + flight.Height);
             model.localRotation = Quaternion.AngleAxis(360f * t, flight.tumbleAxis);
             shadow.localScale = Vector3.Lerp(new Vector3(0.95f, 0.01f, 0.65f),

@@ -24,6 +24,9 @@ namespace BullFighting
         internal float HoopFlip => hoopHit && Recoiling ? 1f - recoilRemaining / recoilDuration : 0f;
         internal bool DashTouches(Vector3 point, float radius) =>
             DashStep && (dashHitbox.ClosestPoint(point) - point).sqrMagnitude <= radius * radius;
+        int recoilStep;
+        int recoilSteps;
+        float wallRampScale;
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
@@ -39,7 +42,7 @@ namespace BullFighting
         bool brakeHeld;
         bool launchPending;
         public bool Braking => brakeHeld && !Recoiling && !Provoked && !Celebrating && !RageFull;
-        public bool Dashing => dashRemaining > 0f;
+        public bool Dashing => HoldingDash || dashReleaseRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         SphereCollider dashHitbox;
         public bool DashStep
@@ -56,6 +59,7 @@ namespace BullFighting
         float buckStartedAt;
         internal bool Bucking { get; private set; }
         internal bool Celebrating => Bucking || Circling;
+        internal float CelebrationDuration => Circling ? lapSteps * Time.fixedDeltaTime : BuckDuration;
         internal BullTrack Track { get; set; }
         Vector3 takeoff, takeoffControl, landingControl, entryPoint;
         Quaternion takeoffRotation, landingRotation;
@@ -72,13 +76,10 @@ namespace BullFighting
         float entryDistance, trackSpeed, arcSeconds, turnSeconds, exitSpeed;
         Vector3 turnStart, turnControl, exitControl, exitPoint;
         int approachSteps, circleStep, lapSteps;
-        const float DashCooldownSeconds = 1f;
-        internal const float MaxDashHoldSeconds = 2f;
-        double dashHoldDeadline;
-        float? timeScaleBeforeDashHold;
-        internal bool HoldingDash => timeScaleBeforeDashHold.HasValue;
-        float nextDashTime;
-        float dashRemaining;
+        internal const float DashReleaseSeconds = 0.1f;
+        internal bool HoldingDash { get; private set; }
+        float dashReleaseRemaining;
+        float dashRampRemaining;
         float dashDuration;
         float dashDistance;
         float dashSpeedFloor;
@@ -115,6 +116,7 @@ namespace BullFighting
         }
 
         public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
+        public void OnSpectatorHit() => AddRage(-tuning.rageReductionPerSpectator);
         public bool Provoked => tauntTarget != null;
         internal const float CapeRushScale = 0.5f;
         internal float CapeRushSpeed { get; private set; }
@@ -154,56 +156,55 @@ namespace BullFighting
             dashHitbox.radius = 0.75f;
         }
 
-        internal void CancelDashHold()
+        internal void CancelDash()
         {
-            if (!timeScaleBeforeDashHold.HasValue) return;
-            Time.timeScale = timeScaleBeforeDashHold.Value;
-            timeScaleBeforeDashHold = null;
+            HoldingDash = false;
+            dashReleaseRemaining = 0f;
+            DashStep = false;
         }
 
         void Update()
         {
             if (RageFull || Celebrating)
             {
-                CancelDashHold();
+                CancelDash();
                 return;
             }
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             if (!Provoked) AimDirection = Vector3.zero;
-            if (Braking) dashRemaining = 0f;
             if (Braking || Recoiling || !controlsEnabled || !focused)
             {
-                CancelDashHold();
+                CancelDash();
                 return;
             }
             var space = keyboard?.spaceKey;
-            if (!HoldingDash && !Dashing && Time.time >= nextDashTime &&
-                Time.timeScale > 0f && space != null && space.wasPressedThisFrame)
+            if (space == null || Time.timeScale <= 0f)
             {
-                timeScaleBeforeDashHold = Time.timeScale;
-                dashHoldDeadline = Time.unscaledTimeAsDouble + MaxDashHoldSeconds;
-                Time.timeScale *= 0.7f;
+                CancelDash();
+                return;
             }
-
-            // Both release and timeout consume the hold before checking counter range.
-            bool triggerDash = HoldingDash && space != null &&
-                (space.wasReleasedThisFrame || (space.isPressed && Time.unscaledTimeAsDouble >= dashHoldDeadline));
-            if (triggerDash || space == null || !space.isPressed) CancelDashHold();
             if (RushingCape && !CanCounter) return;
-            if (triggerDash)
+            if (!Dashing && (space.wasPressedThisFrame || (CanCounter && space.isPressed)))
             {
-                nextDashTime = Time.time + DashCooldownSeconds;
+                HoldingDash = true;
                 // Lock distance before the dash adds rage or a hit reduces it.
                 int steps = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / Time.fixedDeltaTime));
-                dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
+                dashDuration = dashRampRemaining = steps * Time.fixedDeltaTime;
                 dashDistance = NextDashDistance;
                 // Sample once so consecutive boosts cannot compound above the driving cap.
                 dashSpeedFloor = Mathf.Min(Speed, MaxSpeed) * 1.1f;
                 if (RushingCape) dashDirection = capeDirection;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
+            }
+            // A second press during the release window continues the same dash.
+            if (Dashing)
+            {
+                if (space.isPressed) dashReleaseRemaining = 0f;
+                else if (HoldingDash || space.wasReleasedThisFrame) dashReleaseRemaining = DashReleaseSeconds;
+                HoldingDash = space.isPressed;
             }
             if (!Provoked) ReadSteering(keyboard);
         }
@@ -266,6 +267,11 @@ namespace BullFighting
                 return;
             }
             DashStep = Dashing;
+            if (dashReleaseRemaining > 0f)
+            {
+                dashReleaseRemaining -= dt;
+                if (dashReleaseRemaining < 0.00001f) dashReleaseRemaining = 0f;
+            }
             if (Bucking)
             {
                 if (Time.fixedTime - buckStartedAt < BuckDuration) return;
@@ -335,8 +341,9 @@ namespace BullFighting
         {
             ClearMatadorEffects();
             finalTarget = target;
-            chargeAge = dashRemaining = recoilRemaining = 0f;
-            DashStep = brakeHeld = false;
+            CancelDash();
+            chargeAge = recoilRemaining = 0f;
+            brakeHeld = false;
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
         }
@@ -394,8 +401,8 @@ namespace BullFighting
         void StopForCelebration()
         {
             brakeHeld = launchPending = false;
-            dashRemaining = recoilRemaining = 0f;
-            DashStep = false;
+            CancelDash();
+            recoilRemaining = 0f;
             AimDirection = Vector3.zero;
             commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
@@ -498,7 +505,14 @@ namespace BullFighting
 
         Vector3 StepRecoil(float dt)
         {
-            Vector3 velocity = recoilVelocity * (recoilRemaining / recoilDuration);
+            float weight = recoilRemaining / recoilDuration;
+            // Keep the original last step so StepDrive inherits the same low exit speed.
+            if (!projectileRecoil && ++recoilStep < recoilSteps)
+            {
+                float remaining = (float)(recoilSteps - recoilStep) / (recoilSteps - 1);
+                weight = wallRampScale * (0.1f + 0.9f * remaining * remaining * remaining);
+            }
+            Vector3 velocity = recoilVelocity * weight;
             recoilRemaining = Mathf.Max(0f, recoilRemaining - dt);
             if (recoilRemaining < 0.00001f) recoilRemaining = 0f;
             return velocity;
@@ -510,10 +524,12 @@ namespace BullFighting
             // Differences preserve the locked distance at any fixed timestep.
             static float RemainingFraction(float r) => r * (1.1f - 0.1f * r * r);
 
-            float before = RemainingFraction(dashRemaining / dashDuration);
-            dashRemaining -= dt;
-            if (dashRemaining < 0.00001f) dashRemaining = 0f;
-            float after = RemainingFraction(dashRemaining / dashDuration);
+            // Sustain the final speed once the initial ramp has finished.
+            if (dashRampRemaining <= 0f) return 1.1f * dashDistance / dashDuration;
+            float before = RemainingFraction(dashRampRemaining / dashDuration);
+            dashRampRemaining -= dt;
+            if (dashRampRemaining < 0.00001f) dashRampRemaining = 0f;
+            float after = RemainingFraction(dashRampRemaining / dashDuration);
             return dashDistance * (before - after) / dt;
         }
 
@@ -578,8 +594,9 @@ namespace BullFighting
             counterAllowed = allowCounter;
             capeOwner = owner;
             capeDirection = direction;
-            dashRemaining = recoilRemaining = 0f;
-            DashStep = launchPending = false;
+            CancelDash();
+            recoilRemaining = 0f;
+            launchPending = false;
         }
 
         internal bool PassedCape => RushingCape && Vector3.Dot(Position - tauntTarget.Value, capeDirection) >= 0.4f;
@@ -611,24 +628,33 @@ namespace BullFighting
         {
             Circling = Bucking = false;
             DashStep = launchPending = false;
-            StartRecoil(direction, 20, fromProjectile: true);
-            hoopHit = true;
-            recoilRemaining = recoilDuration = 0.85f;
+            StartRecoil(direction, 20, fromProjectile: true, fromHoop: true);
         }
 
-        void StartRecoil(Vector3 direction, float rageGain, bool fromProjectile = false)
+        void StartRecoil(Vector3 direction, float rageGain, bool fromProjectile = false, bool fromHoop = false)
         {
-            dashRemaining = 0f;
-            hoopHit = false;
+            CancelDash();
+            hoopHit = fromHoop;
             projectileRecoil = fromProjectile;
             float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
             if (fromProjectile) speed = Mathf.Max(speed, tuning.launchSpeed);
-            // Preserve the old 2 s travel at the 1.5 s default, including the first full-speed step.
+            recoilDuration = recoilRemaining = fromHoop ? 0.85f : fromProjectile ? tuning.shotgunRecoilSeconds : tuning.recoilSeconds;
+            // Sum StepRecoil's linear weights, including the final partial step, to preserve travel.
             float dt = Time.fixedDeltaTime;
-            float distanceScale = (2f + dt) / (1.5f + dt);
+            recoilStep = 0;
+            recoilSteps = Mathf.Max(1, Mathf.CeilToInt(recoilDuration / dt));
+            int n = recoilSteps - 1;
+            float lastWeight = 1f - n * dt / Mathf.Max(dt, recoilDuration);
+            float totalWeight = recoilSteps * (1f + lastWeight) * 0.5f;
+            float distanceScale = (2f + dt) / (2f * dt * totalWeight);
+            if (!fromProjectile && n > 0)
+            {
+                // Sum 0.1 + 0.9 * (i/n)^3 for i = n..1, reserving the last step.
+                float rampWeight = 0.1f * n + 0.9f * (n + 1) * (n + 1) / (4f * n);
+                wallRampScale = (totalWeight - lastWeight) / rampWeight;
+            }
             direction.y = 0f;
             recoilVelocity = direction.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
-            recoilDuration = recoilRemaining = tuning.recoilSeconds;
             AddRage(rageGain);
         }
 
@@ -644,18 +670,15 @@ namespace BullFighting
 
         internal void ClearDartLock() => turnLockedUntil = 0f;
 
-        public void ResetBull(Vector3? startPosition = null)
+        public void ResetBull(Vector3? startPosition = null, bool keepRage = false)
         {
-            CancelDashHold();
+            CancelDash();
             ClearMatadorEffects();
             finalTarget = null;
             DefeatContact = GameOver = false;
             brakeHeld = false;
             launchPending = true;
-            rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
-            DashStep = false;
-            dashRemaining = 0f;
-            nextDashTime = 0f;
+            if (!keepRage) rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
@@ -666,12 +689,12 @@ namespace BullFighting
             body.angularVelocity = Vector3.zero;
         }
 
-        void OnDisable() => CancelDashHold();
+        void OnDisable() => CancelDash();
 
         void OnApplicationFocus(bool hasFocus)
         {
             focused = hasFocus;
-            if (!focused) CancelDashHold();
+            if (!focused) CancelDash();
         }
     }
 }

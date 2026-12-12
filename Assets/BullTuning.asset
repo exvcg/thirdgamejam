@@ -28,6 +28,7 @@ MonoBehaviour:
   ragePerDash: 0
   ragePerWallHit: 20
   rageReductionPerHit: 50
+  rageReductionPerSpectator: 2
   stage2Rage: 30
   stage3Rage: 50
   stage2Speed: 33
@@ -42,4 +43,5 @@ MonoBehaviour:
   mouseDeadZone: 0.4
   reboundRatio: 0.65
   minimumReboundSpeed: 3
-  recoilSeconds: 1.5
+  recoilSeconds: 1
+  shotgunRecoilSeconds: 1.5

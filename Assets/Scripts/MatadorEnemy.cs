@@ -20,6 +20,7 @@ namespace BullFighting
         bool clearingCape;
         internal bool CounterHit { get; private set; }
         public event System.Action Hit;
+        public event System.Action<Vector3> WallHit;
         public event System.Action Dodged;
         public event System.Action DashDodged;
         public bool InMotion => flight != null || flipping;
@@ -100,21 +101,24 @@ namespace BullFighting
             gameObject.SetActive(false);
         }
 
-        internal bool TrySpawn(Variant variant, float largeRadius = 0f)
+        internal bool TrySpawn(Variant variant, float largeRadius = 0f, bool atGate = false, MatadorTuning tuning = null)
         {
             Kind = variant;
+            if (tuning) settings = tuning;
             arenaRadii = largeRadius > 0f ? Vector2.one * largeRadius : standardRadii;
             Vector3 position = spawn;
             position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
-            if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
-            if (variant == Variant.Shotgun || variant == Variant.Dart)
+            if (atGate) position.z = transform.parent.position.z + arenaRadii.y - 2.5f;
+            else if (variant == Variant.Rear && !TryFindRearPosition(out position)) return false;
+            else if (variant == Variant.Shotgun || variant == Variant.Dart)
             {
                 float side = bull.Position.x < transform.parent.position.x ? 1f : -1f;
                 position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight, 0f);
             }
 
             CounterHit = offeringCape = clearingCape = false;
-            Health = MaxHealth = IsCounter || IsTroupe ? 1 : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            Health = MaxHealth = IsTroupe ? 1 : IsCounter ? Mathf.Max(1, settings.counterHealth)
+                : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
             // Reactivating a Rigidbody reads its initial pose from the transform.
             transform.position = position;
             model.Cape.SetActive(false);
@@ -122,14 +126,20 @@ namespace BullFighting
             gameObject.SetActive(true);
             body.position = position;
             body.rotation = Quaternion.identity;
-            if (variant != Variant.Basic) FaceBull(position);
-            if (IsTroupe) troupe.Spawn();
+            if (!atGate && variant != Variant.Basic) FaceBull(position);
             BeginFight();
             return true;
         }
 
+        internal void PrepareEntrance()
+        {
+            // The gate animation poses the lead performer, not the stacked group.
+            if (IsTroupe) troupe.Reset();
+        }
+
         internal void BeginFight()
         {
+            if (IsTroupe) troupe.Spawn();
             StopAiming();
             dartInFlight = false;
             dart.gameObject.SetActive(false);
@@ -222,9 +232,10 @@ namespace BullFighting
             if (flight != null)
             {
                 body.MovePosition(flight.Position);
+                if (flight.TryConsumeWallHit(out var point)) WallHit?.Invoke(point);
                 if (Health == 0)
                     body.MoveRotation(Quaternion.AngleAxis(1080f * flight.Progress, flight.tumbleAxis));
-                if (flight.Progress >= 1f || (IsCounter && OutsideCamera()))
+                if (flight.Progress >= 1f || (IsCounter && Health == 0 && OutsideCamera()))
                 {
                     if (Health == 0)
                     {
@@ -599,6 +610,7 @@ namespace BullFighting
                 if (!flight.AtWall) body.MovePosition(flight.Position);
                 else
                 {
+                    if (flight.TryConsumeWallHit(out var point)) WallHit?.Invoke(point);
                     Vector3 wall = flight.Wall;
                     flight = null;
                     body.position = troupe.Scatter(wall);

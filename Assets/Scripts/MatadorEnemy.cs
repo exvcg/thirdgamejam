@@ -35,8 +35,10 @@ namespace BullFighting
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
         float nextSpecial, throwAt;
+        float patternReadyAt;
         Vector3 harpoonOrigin, harpoonDirection;
         bool aimingHarpoon;
+        bool harpoonInFlight;
         int hopsInPattern;
         public int Health { get; private set; }
         public int MaxHealth { get; private set; }
@@ -103,6 +105,8 @@ namespace BullFighting
 
         internal void BeginFight()
         {
+            harpoonInFlight = false;
+            patternReadyAt = Time.fixedTime;
             nextTaunt = Time.fixedTime + settings.tauntInterval;
             nextSpecial = Time.fixedTime + (Kind == Variant.Harpoon ? settings.harpoonInterval : settings.rearAppearInterval);
             StartHopping(body.position);
@@ -147,13 +151,23 @@ namespace BullFighting
 
         void FixedUpdate()
         {
+            if (harpoonInFlight && !harpoon.gameObject.activeSelf)
+            {
+                harpoonInFlight = false;
+                patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
+            }
+
             if (flipping)
             {
                 bool sideways = flipAxis.z != 0f;
                 float t = sideways ? MoveInArc(0.45f, 1.35f) : MoveInArc(0.65f, 2.8f);
                 float spin = Mathf.SmoothStep(0f, 360f, t);
                 body.MoveRotation(flipFacing * Quaternion.AngleAxis(spin, flipAxis));
-                if (t >= 1f) StartHopping(to);
+                if (t >= 1f)
+                {
+                    StartHopping(to);
+                    patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
+                }
                 return;
             }
             if (bull.RageFull)
@@ -200,6 +214,7 @@ namespace BullFighting
                 {
                     StopAiming();
                     harpoon.Launch(settings, harpoonOrigin, harpoonDirection, 2f * arenaRadii.magnitude);
+                    harpoonInFlight = true;
                     nextSpecial = Time.fixedTime + settings.harpoonInterval;
                     nextHop = Time.fixedTime + settings.hopInterval;
                 }
@@ -209,6 +224,12 @@ namespace BullFighting
             if (Time.fixedTime < moveStarted + HopDuration)
             {
                 MoveInArc(HopDuration, settings.hopHeight);
+                return;
+            }
+
+            if (harpoonInFlight || Time.fixedTime < patternReadyAt)
+            {
+                Hop();
                 return;
             }
 
@@ -263,6 +284,7 @@ namespace BullFighting
             FaceBull(position);
             SetHopOrigin(position);
             nextSpecial = Time.fixedTime + settings.rearAppearInterval;
+            patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
             return true;
         }
 
@@ -320,6 +342,7 @@ namespace BullFighting
             model.Cape.SetActive(false);
             model.Pose(0f, 0f);
             bull.EndTaunt(rageGain);
+            patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
         }
 
         bool TrySideFlip()

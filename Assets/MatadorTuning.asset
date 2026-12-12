@@ -15,8 +15,9 @@ MonoBehaviour:
   minimumHealth: 3
   maximumHealth: 5
   tauntInterval: 10
-  tauntDuration: 5
+  tauntDuration: 3
   ragePerTaunt: 50
+  patternRecoverySeconds: 1
   hopInterval: 0.5
   stepDistance: 1
   largeStepMultiplier: 5

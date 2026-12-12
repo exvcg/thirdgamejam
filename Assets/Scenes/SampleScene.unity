@@ -469,6 +469,7 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   tuning: {fileID: 11400000, guid: f6c7dcd46b504131941417dff3ee64be, type: 2}
   cameraTuning: {fileID: 11400000, guid: b271d004437c4f85b49ac68118de0929, type: 2}
+  matadorTuning: {fileID: 11400000, guid: 401fb564d2ed480a9a2a5e3ccce04d13, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

@@ -8,6 +8,9 @@ namespace BullFighting
     {
         readonly List<Material> materials = new List<Material>();
         [SerializeField] BullTuning tuning = null;
+        [SerializeField] MatadorTuning matadorTuning;
+        MatadorTuning fallbackMatadorTuning;
+        MatadorEnemy matador;
         BullTuning runtimeTuning;
         BullMotor motor;
         BullHoofDust dust;
@@ -98,9 +101,16 @@ namespace BullFighting
             motor.ResetBull();
             FollowBull(true);
 
-            // A stationary reference makes wide turns and near misses easy to judge.
-            Shape("Practice matador", PrimitiveType.Capsule, transform, new Vector3(6f, 0.9f, 0f), new Vector3(0.55f, 0.9f, 0.55f), ivory);
-            Shape("Practice cape", PrimitiveType.Cube, transform, new Vector3(7f, 0.65f, -0.2f), new Vector3(1.5f, 1.2f, 0.12f), red);
+            var enemy = new GameObject("Matador");
+            enemy.transform.SetParent(transform, false);
+            enemy.transform.localPosition = new Vector3(6f, 0.9f, 0f);
+            Shape("Matador body", PrimitiveType.Capsule, enemy.transform, Vector3.zero, new Vector3(0.65f, 0.9f, 0.65f), ivory);
+            var cape = Shape("Raised cape", PrimitiveType.Cube, enemy.transform, new Vector3(0.85f, 0.55f, 0.2f),
+                new Vector3(1.4f, 0.9f, 0.12f), red);
+            cape.transform.localRotation = Quaternion.Euler(35f, 0f, 0f);
+            matador = enemy.AddComponent<MatadorEnemy>();
+            if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
+            matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, cape, new Vector2(arenaWidth, arenaDepth) * 0.5f);
             heading = new GameObject("Desired heading").AddComponent<LineRenderer>();
             heading.transform.SetParent(transform);
             heading.sharedMaterial = Material("Heading", new Color(1f, 0.72f, 0.2f));
@@ -160,6 +170,7 @@ namespace BullFighting
         void ResetRun()
         {
             motor.ResetBull();
+            matador.ResetEnemy();
             dust.Clear();
             FollowBull(true);
         }
@@ -179,7 +190,7 @@ namespace BullFighting
         {
             if (motor == null) return;
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s{(motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   Cursor / WASD / arrows: steer   |   Space: dash   |   R: reset");
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   Rage {motor.Rage}   |   Matador HP {matador.Health}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   Cursor / WASD / arrows: steer   |   Space: dash   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
@@ -247,6 +258,7 @@ namespace BullFighting
         void OnDestroy()
         {
             if (runtimeTuning) Destroy(runtimeTuning);
+            if (fallbackMatadorTuning) Destroy(fallbackMatadorTuning);
             foreach (var material in materials) if (material != null) Destroy(material);
         }
     }

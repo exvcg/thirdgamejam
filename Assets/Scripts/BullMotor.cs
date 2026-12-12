@@ -24,6 +24,10 @@ namespace BullFighting
         public bool Dashing => dashRemaining > 0f;
         float dashRemaining;
         Vector3 dashDirection;
+        Transform tauntTarget;
+        int pendingRage;
+        public int Rage { get; private set; }
+        public bool Provoked => tauntTarget != null;
         public Vector3 AimDirection { get; private set; }
         Rigidbody body;
         bool focused = true;
@@ -41,6 +45,7 @@ namespace BullFighting
 
         void Update()
         {
+            if (Provoked) return;
             AimDirection = Vector3.zero;
             if (Dashing || !controlsEnabled || !focused) return;
             var keyboard = Keyboard.current;
@@ -78,7 +83,16 @@ namespace BullFighting
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
-            if (Dashing)
+            if (Provoked)
+            {
+                Vector3 direction = tauntTarget.position - body.position;
+                direction.y = 0f;
+                AimDirection = direction.normalized;
+                body.angularVelocity = Vector3.zero;
+                if (AimDirection != Vector3.zero) body.MoveRotation(Quaternion.LookRotation(AimDirection));
+                commandedVelocity = Vector3.ClampMagnitude(direction / dt, tuning.maxSpeed);
+            }
+            else if (Dashing)
             {
                 body.angularVelocity = Vector3.zero;
                 commandedVelocity = dashDirection * tuning.maxSpeed;
@@ -137,6 +151,7 @@ namespace BullFighting
             for (int i = 0; i < collision.contactCount; i++)
             {
                 if (Vector3.Dot(commandedVelocity, collision.GetContact(i).normal) >= 0f) continue;
+                EndTaunt();
                 dashRemaining = 0f;
                 float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
                 recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, tuning.maxSpeed);
@@ -145,8 +160,26 @@ namespace BullFighting
             }
         }
 
+        public void BeginTaunt(Transform target, int rageGain)
+        {
+            tauntTarget = target;
+            pendingRage = rageGain;
+            dashRemaining = recoilRemaining = 0f;
+        }
+
+        public void EndTaunt()
+        {
+            if (!Provoked) return;
+            Rage += pendingRage;
+            pendingRage = 0;
+            tauntTarget = null;
+            AimDirection = Vector3.zero;
+        }
+
         public void ResetBull()
         {
+            tauntTarget = null;
+            pendingRage = Rage = 0;
             dashRemaining = 0f;
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;

@@ -467,6 +467,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a6f10a1ed0194023a195bfc1e153c949, type: 3}
   m_Name:
   m_EditorClassIdentifier:
+  tuning: {fileID: 11400000, guid: f6c7dcd46b504131941417dff3ee64be, type: 2}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

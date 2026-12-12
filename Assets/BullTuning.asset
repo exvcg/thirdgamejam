@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a97584f4d72141aabc224a301187ba43, type: 3}
+  m_Name: BullTuning
+  m_EditorClassIdentifier: 
+  acceleration: 11
+  maxSpeed: 13
+  forwardFriction: 0.8
+  lateralFriction: 2.5
+  braking: 7
+  turnAcceleration: 13
+  angularFriction: 3
+  maxAngularSpeed: 4
+  steeringAtMaxSpeed: 0.45
+  mouseDeadZone: 0.4
+  reboundRatio: 0.65
+  minimumReboundSpeed: 3
+  recoilSeconds: 0.24

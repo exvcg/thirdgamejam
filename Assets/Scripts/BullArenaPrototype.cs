@@ -7,7 +7,10 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         readonly List<Material> materials = new List<Material>();
+        [SerializeField] BullTuning tuning = null;
+        BullTuning runtimeTuning;
         BullMotor motor;
+        Vector2 scroll;
         Camera arenaCamera;
         bool showPanel;
         Rect panel = new Rect(18f, 80f, 330f, 520f);
@@ -51,6 +54,8 @@ namespace BullFighting
             collider.radius = 0.85f;
             bull.AddComponent<Rigidbody>();
             motor = bull.AddComponent<BullMotor>();
+            runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
+            motor.tuning = runtimeTuning;
             motor.viewCamera = arenaCamera;
             Shape("Body", PrimitiveType.Sphere, bull.transform, Vector3.zero, new Vector3(1.35f, 1.15f, 2.1f), dark);
             Shape("Head", PrimitiveType.Sphere, bull.transform, new Vector3(0f, 0.12f, 1f), new Vector3(1.1f, 0.9f, 0.95f), dark);
@@ -96,7 +101,7 @@ namespace BullFighting
         void LateUpdate()
         {
             if (motor == null) return;
-            heading.enabled = motor.Charging && motor.AimDirection.sqrMagnitude > 0f;
+            heading.enabled = motor.AimDirection.sqrMagnitude > 0f;
             var origin = motor.transform.position + Vector3.up * 0.8f;
             heading.SetPosition(0, origin);
             heading.SetPosition(1, origin + motor.AimDirection * 3f);
@@ -106,12 +111,15 @@ namespace BullFighting
         {
             if (motor == null) return;
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s\nF1: tuning   |   LMB: charge   |   WASD / arrows: direction   |   Space: brake   |   R: reset");
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s\nF1: tuning   |   LMB: steer   |   WASD / arrows: direction   |   Space: brake   |   R: reset");
+            panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
 
         void DrawPanel(int id)
         {
+            var settings = motor.tuning;
+            scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Select one input. Both use the same motor.");
             bool wasMouse = motor.mode == BullMotor.ControlMode.Mouse;
             bool mouse = GUILayout.Toggle(wasMouse, "Mouse control");
@@ -119,26 +127,26 @@ namespace BullFighting
             bool wasKeyboard = motor.mode == BullMotor.ControlMode.Keyboard;
             bool keyboard = GUILayout.Toggle(wasKeyboard, "Keyboard control");
             if (keyboard != wasKeyboard) motor.mode = keyboard ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
-            motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Input enabled (OFF = coast)");
-            GUILayout.Label("Mouse: hold LMB, steer toward cursor.\nKeyboard: hold WASD / arrows to charge.\nRelease: coast. Space: hard brake.");
-            Slider("Acceleration", ref motor.acceleration, 5f, 40f);
-            Slider("Maximum speed", ref motor.maxSpeed, 4f, 22f);
-            Slider("Turn acceleration", ref motor.turnAcceleration, 2f, 30f);
-            Slider("Angular friction", ref motor.angularFriction, 0.5f, 10f);
-            Slider("Forward friction", ref motor.forwardFriction, 0.1f, 4f);
-            Slider("Lateral grip", ref motor.lateralFriction, 0.2f, 12f);
+            motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Auto-charge + steering (OFF = coast)");
+            GUILayout.Label("Mouse: hold LMB, steer toward cursor.\nKeyboard: steer with WASD / arrows.\nRelease: charge ahead. Space: hard brake.");
+            Slider("Acceleration", ref settings.acceleration, 5f, 40f);
+            Slider("Maximum speed", ref settings.maxSpeed, 4f, 22f);
+            Slider("Turn acceleration", ref settings.turnAcceleration, 2f, 30f);
+            Slider("Angular friction", ref settings.angularFriction, 0.5f, 10f);
+            Slider("Forward friction", ref settings.forwardFriction, 0.1f, 4f);
+            Slider("Lateral grip", ref settings.lateralFriction, 0.2f, 12f);
+            Slider("Wall rebound ratio", ref settings.reboundRatio, 0f, 1f);
+            Slider("Recoil seconds", ref settings.recoilSeconds, 0f, 1f);
             GUILayout.Label("Low angular friction = longer rotation.\nLow lateral grip = wider drifting turns.");
             if (GUILayout.Button("Reset bull position / velocity (R)")) motor.ResetBull();
-            if (GUILayout.Button("Restore default tuning"))
-            {
-                motor.acceleration = 22f; motor.maxSpeed = 13f; motor.turnAcceleration = 13f;
-                motor.angularFriction = 3f; motor.forwardFriction = 0.8f; motor.lateralFriction = 2.5f;
-            }
+            if (GUILayout.Button("Reload tuning asset") && tuning)
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(tuning), settings);
+            GUILayout.EndScrollView();
         }
 
         static void Slider(string label, ref float value, float min, float max)
         {
-            GUILayout.Label($"{label}: {value:0.0}");
+            GUILayout.Label($"{label}: {value:0.00}");
             value = GUILayout.HorizontalSlider(value, min, max);
         }
 
@@ -170,6 +178,7 @@ namespace BullFighting
 
         void OnDestroy()
         {
+            if (runtimeTuning) Destroy(runtimeTuning);
             foreach (var material in materials) if (material != null) Destroy(material);
         }
     }

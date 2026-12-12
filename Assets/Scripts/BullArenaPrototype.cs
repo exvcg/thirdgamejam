@@ -20,7 +20,7 @@ namespace BullFighting
         }
 
         Arena standardArena, practiceArena, counterArena, activeArena;
-        Material sand, wall, ivory, red;
+        Material wall, ivory, red;
         readonly System.Random cheerRandom = new System.Random(73);
         bool crowdMoving;
         Material spectatorFade;
@@ -50,10 +50,12 @@ namespace BullFighting
         bool airborne;
         Mesh headMesh;
         PhysicsMaterial bullSlide;
+        Material eyeMaterial;
+        BullFaceEffects faceEffects;
+        bool redEyes;
         Vector3 previousPosition;
         float previousYaw, rearOffset;
         float brakePose;
-        BullDashWind dashWind;
         BullTauntMark tauntMark;
         Vector2 scroll;
         Camera arenaCamera;
@@ -97,7 +99,6 @@ namespace BullFighting
             arenaCamera.clearFlags = CameraClearFlags.SolidColor;
             arenaCamera.backgroundColor = new Color(0.12f, 0.15f, 0.18f);
 
-            sand = Material("Sand", new Color(0.72f, 0.48f, 0.25f));
             wall = Material("Terracotta", new Color(0.46f, 0.16f, 0.1f));
             ivory = Material("Ivory", new Color(0.96f, 0.87f, 0.64f));
             var dark = Material("Bull charcoal", new Color(0.1f, 0.075f, 0.065f));
@@ -145,7 +146,6 @@ namespace BullFighting
             motor.Track = activeArena.track;
             motor.viewCamera = arenaCamera;
             dust = new BullHoofDust(motor);
-            dashWind = new BullDashWind(bull.transform);
             bullVisual = new GameObject("Bull model").transform;
             bullVisual.SetParent(bull.transform, false);
             var front = new GameObject("Forequarters").transform;
@@ -158,13 +158,11 @@ namespace BullFighting
             Shape("Shoulders", PrimitiveType.Cube, torso, new Vector3(0f, 0.1f, 0.56f), new Vector3(1.2f, 0.86f, 0.91f), dark);
             Shape("Rump", PrimitiveType.Cube, hindquarters, new Vector3(0f, 0.02f, -0.375f), new Vector3(0.79f, 0.64f, 1.35f), dark);
             var gold = Material("Heading", new Color(1f, 0.72f, 0.2f));
-            motor.head = CreateHead(torso, dark, gold);
+            motor.head = CreateHead(torso, dark);
             tauntMark = Instantiate(Resources.Load<BullTauntMark>("BullTauntMark"), bullVisual);
             tauntMark.gameObject.SetActive(false);
             for (int side = -1; side <= 1; side += 2)
             {
-                var horn = Shape("Horn", PrimitiveType.Capsule, motor.head, new Vector3(side * 0.42f, -0.12f, 0.04f), new Vector3(0.16f, 0.36f, 0.16f), ivory);
-                horn.transform.localRotation = Quaternion.Euler(35f, 0f, side * -32f);
                 for (int leg = -1; leg <= 1; leg += 2)
                 {
                     float stance = leg > 0 ? 0.43f : 0.26f;
@@ -535,6 +533,7 @@ namespace BullFighting
             tauntMark.gameObject.SetActive(false);
             SelectMatador(selectedMatador);
             dust.Clear();
+            faceEffects.Clear();
             FollowBull(true);
         }
 
@@ -581,6 +580,12 @@ namespace BullFighting
         void LateUpdate()
         {
             if (motor == null) return;
+            bool angry = motor.Rage > 50f;
+            if (redEyes != angry)
+            {
+                redEyes = angry;
+                eyeMaterial.color = angry ? Color.red : Color.white;
+            }
             if (entrance != null)
             {
                 if (entrance.Tick(Time.deltaTime, bossName)) return;
@@ -597,6 +602,7 @@ namespace BullFighting
                 {
                     if (motor.ShoulderView) SetShoulderView(false);
                     dust.Clear();
+                    faceEffects.Clear();
                     ResetRearHeading();
                     torso.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
                     if (practiceDummy)
@@ -618,7 +624,6 @@ namespace BullFighting
             }
             UpdateRearHeading();
             AnimateWalk();
-            dashWind.Tick(motor.Dashing, Time.deltaTime);
             // Limit only the model. Steering and the guide keep the full input angle.
             const float maxHeadYaw = 60f;
             float yaw = Vector3.SignedAngle(motor.transform.forward, motor.HeadDirection, Vector3.up);
@@ -627,6 +632,9 @@ namespace BullFighting
                 : Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
             if (motor.Bucking) motor.head.localRotation = Quaternion.identity;
             else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
+            bool charging = !motor.Recoiling && (motor.Dashing || motor.DashStep ||
+                ((motor.RushingCape || motor.RageFull) && motor.Speed > 1f));
+            faceEffects.Tick(redEyes, charging, Time.deltaTime);
             FollowBull(false);
             tauntMark.Follow(motor.Provoked, motor.head, arenaCamera.transform);
             heading.enabled = !motor.ShoulderView && !motor.RageFull && motor.AimDirection.sqrMagnitude > 0f;
@@ -714,8 +722,7 @@ namespace BullFighting
                 leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * brakePose + tuck, 0f, 16f * rock);
             }
             int pair = (int)walkPhase;
-            if (!airborne)
-                dust.Tick(Time.deltaTime, landed || (pair != previousPair && speed > 0f) ? pair : -1);
+            dust.Tick(Time.deltaTime, landed || (pair != previousPair && speed > 0f) ? pair : -1, airborne);
         }
 
 
@@ -1135,6 +1142,11 @@ namespace BullFighting
         {
             var arena = new Arena { root = new GameObject(circular ? $"{2f * radii.x}m circular arena" : "Duel arena").transform };
             arena.root.SetParent(transform, false);
+            var sand = new Material(Resources.Load<Material>("ArenaSand"));
+            materials.Add(sand);
+            // Scale each axis separately so the oval doesn't stretch the grains.
+            const float sandTileMeters = 10f;
+            sand.SetTextureScale("_BaseMap", radii * (2f / sandTileMeters));
             Shape("Sand oval", PrimitiveType.Cylinder, arena.root, new Vector3(0f, -0.22f, 0f), new Vector3(radii.x * 2f, 0.2f, radii.y * 2f), sand);
             Shape("Outer stand", PrimitiveType.Cylinder, arena.root, new Vector3(0f, -0.65f, 0f), new Vector3(radii.x * 2f + 4f, 0.35f, radii.y * 2f + 4f), wall);
 
@@ -1227,7 +1239,7 @@ namespace BullFighting
             return material;
         }
 
-        Transform CreateHead(Transform parent, Material material, Material marking)
+        Transform CreateHead(Transform parent, Material material)
         {
             // Pivot on the top face so the cursor plane matches the visible triangle.
             var head = new GameObject("Head", typeof(MeshFilter), typeof(MeshRenderer));
@@ -1239,16 +1251,31 @@ namespace BullFighting
             var down = Vector3.down * 0.56f;
             // Separate vertices per face keep the edges sharp under directional light.
             headMesh = new Mesh { name = "Triangular bull head" };
-            headMesh.vertices = new[]
+            var vertices = new List<Vector3>
             {
                 left, tip, right, left + down, right + down, tip + down,
                 left + down, tip + down, tip, left,
                 tip + down, right + down, right, tip,
-                right + down, left + down, left, right,
-                new Vector3(-0.16f, 0.005f, -0.08f), new Vector3(0f, 0.005f, 0.32f),
-                new Vector3(0.16f, 0.005f, -0.08f)
+                right + down, left + down, left, right
             };
-            headMesh.subMeshCount = 2;
+            // Keep each eye just above its sloping side, pointing toward the muzzle.
+            Vector3 AddEye(Vector3 corner, int side)
+            {
+                var edge = tip - corner;
+                var offset = side * Vector3.Cross(Vector3.up, edge).normalized * 0.004f;
+                vertices.Add(corner + edge * 0.43f + down * 0.18f + offset);
+                vertices.Add(corner + edge * 0.46f + down * 0.37f + offset);
+                vertices.Add(corner + edge * 0.73f + down * 0.36f + offset);
+                return (vertices[^3] + vertices[^2] + vertices[^1]) / 3f;
+            }
+            var leftEye = AddEye(left, -1);
+            var rightEye = AddEye(right, 1);
+            faceEffects = new BullFaceEffects(head.transform, leftEye, rightEye);
+            var horns = new List<int>();
+            AddHorn(vertices, horns, -1);
+            AddHorn(vertices, horns, 1);
+            headMesh.SetVertices(vertices);
+            headMesh.subMeshCount = 3;
             headMesh.SetTriangles(new[]
             {
                 0, 1, 2, 3, 4, 5,
@@ -1256,11 +1283,54 @@ namespace BullFighting
                 10, 11, 12, 10, 12, 13,
                 14, 15, 16, 14, 16, 17
             }, 0);
-            headMesh.SetTriangles(new[] { 18, 19, 20 }, 1);
+            headMesh.SetTriangles(new[] { 18, 19, 20, 21, 23, 22 }, 1);
+            headMesh.SetTriangles(horns, 2);
             headMesh.RecalculateNormals();
             head.GetComponent<MeshFilter>().sharedMesh = headMesh;
-            head.GetComponent<MeshRenderer>().sharedMaterials = new[] { material, marking };
+            eyeMaterial = Material("Bull eyes", Color.white);
+            head.GetComponent<MeshRenderer>().sharedMaterials = new[] { material, eyeMaterial, ivory };
             return head.transform;
+        }
+
+        static void AddHorn(List<Vector3> vertices, List<int> triangles, int side)
+        {
+            // Two tapered sections and a pointed cone share rings for smooth joins.
+            const int slices = 10;
+            int start = vertices.Count;
+            void Ring(float x, float y, float z, float radius, float tilt)
+            {
+                float angle = tilt * Mathf.Deg2Rad;
+                var radial = new Vector3(-side * Mathf.Sin(angle), Mathf.Cos(angle), 0f);
+                var center = new Vector3(side * x, y, z);
+                for (int i = 0; i < slices; i++)
+                {
+                    float t = i * 2f * Mathf.PI / slices;
+                    vertices.Add(center + radius * (radial * Mathf.Cos(t) + side * Vector3.forward * Mathf.Sin(t)));
+                }
+            }
+            Ring(0.19f, -0.14f, -0.11f, 0.105f, 5f);
+            Ring(0.46f, -0.08f, -0.06f, 0.098f, 30f);
+            Ring(0.62f, 0.11f, 0.04f, 0.064f, 68f);
+            int point = vertices.Count;
+            vertices.Add(new Vector3(side * 0.59f, 0.38f, 0.18f));
+            for (int ring = start; ring < point; ring += slices)
+            {
+                for (int i = 0; i < slices; i++)
+                {
+                    int a = ring + i, b = ring + (i + 1) % slices;
+                    triangles.Add(a);
+                    triangles.Add(b);
+                    if (ring + slices == point)
+                    {
+                        triangles.Add(point);
+                        continue;
+                    }
+                    triangles.Add(a + slices);
+                    triangles.Add(b);
+                    triangles.Add(b + slices);
+                    triangles.Add(a + slices);
+                }
+            }
         }
 
         internal static GameObject Shape(string label, PrimitiveType type, Transform parent, Vector3 position, Vector3 scale, Material material, bool solid = false)
@@ -1282,6 +1352,8 @@ namespace BullFighting
 
         void OnDestroy()
         {
+            dust?.Dispose();
+            faceEffects?.Dispose();
             rageVignette?.Dispose();
             if (headMesh) Destroy(headMesh);
             if (bullSlide) Destroy(bullSlide);

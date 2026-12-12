@@ -22,14 +22,14 @@ MonoBehaviour:
   baseDashDistance: 5
   maxDashDistance: 6.5
   maxDashDistanceRage: 250
-  startingRage: 100
-  maxRage: 300
+  startingRage: 0
+  maxRage: 100
   ragePerMovingSecond: 1
-  ragePerDash: 10
-  ragePerWallHit: 30
+  ragePerDash: 0
+  ragePerWallHit: 20
   rageReductionPerHit: 50
-  stage2Rage: 150
-  stage3Rage: 200
+  stage2Rage: 30
+  stage3Rage: 50
   stage2Speed: 33
   maxRageSpeed: 45
   turnAcceleration: 13

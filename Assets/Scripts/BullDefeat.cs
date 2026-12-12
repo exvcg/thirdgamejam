@@ -24,14 +24,12 @@ namespace BullFighting
         readonly RawImage curtain;
         readonly Image strip;
         readonly Text title, prompt;
-        readonly AudioSource sound;
-        readonly AudioClip hoof = Resources.Load<AudioClip>("EntranceAudio/Hoof");
-        readonly AudioClip cloth = Resources.Load<AudioClip>("EntranceAudio/Cloth");
+        readonly ArenaAudio sound;
         readonly Font font = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Arial" }, 96);
         float time;
 
         public BullDefeat(Vector3 center, Camera camera, Transform bull, Transform head,
-            List<Transform> legs, MatadorModel matador)
+            List<Transform> legs, MatadorModel matador, ArenaAudio sound)
         {
             this.center = center;
             this.camera = camera;
@@ -39,9 +37,8 @@ namespace BullFighting
             this.head = head;
             this.legs = legs;
             this.matador = matador;
+            this.sound = sound;
             originalMask = camera.cullingMask;
-            sound = bull.gameObject.AddComponent<AudioSource>();
-            sound.playOnAwake = false;
             overlay = new GameObject("Defeat titles", typeof(Canvas)).GetComponent<Canvas>();
             overlay.gameObject.layer = LayerMask.NameToLayer("UI");
             overlay.renderMode = RenderMode.ScreenSpaceCamera;
@@ -128,9 +125,10 @@ namespace BullFighting
                 camera.cullingMask = originalMask;
                 blade.gameObject.SetActive(false);
             }
-            if (before < Strike && time >= Strike) Play(hoof, 0.68f);
-            if (before < Land && time >= Land) Play(hoof, 0.48f);
-            if (before < 1.98f && time >= 1.98f) Play(cloth, 1f);
+            if (before < Strike && time >= Strike) sound.Play(ArenaCue.Strike);
+            if (before < Land && time >= Land) sound.Play(ArenaCue.Fall);
+            if (before < 1.98f && time >= 1.98f) sound.Play(ArenaCue.Cape, 0.65f);
+            if (before < Title && time >= Title) sound.Play(ArenaCue.Defeat);
 
             float thrust = Ease(0.46f, Strike);
             float recoil = Ease(Strike, 0.74f) - Ease(0.8f, 1.16f);
@@ -151,13 +149,6 @@ namespace BullFighting
             if (time < ColorRestored) ProjectShadows();
             UpdateOverlay();
             return time >= Title;
-        }
-
-        void Play(AudioClip clip, float pitch)
-        {
-            if (!clip) return;
-            sound.pitch = pitch;
-            sound.PlayOneShot(clip);
         }
 
         void PoseBull(float recoil, float fall, float settle)
@@ -236,7 +227,6 @@ namespace BullFighting
                 matador.Pose(0f, 0f);
             }
             if (blade) Object.Destroy(blade.gameObject);
-            if (sound) Object.Destroy(sound);
             if (font) Object.Destroy(font);
             if (overlay) Object.Destroy(overlay.gameObject);
             projection.Release();

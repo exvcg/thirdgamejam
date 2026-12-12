@@ -18,7 +18,7 @@ namespace BullFighting
         readonly BullCameraTuning tuning;
         readonly float originalFov;
         readonly Vector2 radii;
-        readonly MatadorModel matador;
+        readonly MatadorModel matador, twin;
         readonly Transform bull, neck, tail;
         readonly Quaternion tailRest;
         readonly List<Transform> legs;
@@ -26,35 +26,34 @@ namespace BullFighting
         readonly BullHoofDust dust;
         readonly EntranceBanners banners;
         readonly GameObject tunnel;
-        readonly AudioSource sound;
-        readonly AudioClip gate = Resources.Load<AudioClip>("EntranceAudio/Gate");
-        readonly AudioClip hoof = Resources.Load<AudioClip>("EntranceAudio/Hoof");
-        readonly AudioClip cloth = Resources.Load<AudioClip>("EntranceAudio/Cloth");
+        readonly ArenaAudio sound;
         readonly bool walkBull;
         float time;
 
         public ArenaEntrance(ArenaGates gates, Camera camera, BullCameraTuning tuning, Vector2 radii,
-            MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs, BullHoofDust dust, bool walkBull)
+            MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs,
+            BullHoofDust dust, ArenaAudio sound, bool walkBull, MatadorModel twin = null)
         {
             this.gates = gates;
             this.camera = camera;
             this.tuning = tuning;
             this.radii = radii;
             this.matador = matador;
+            this.twin = twin;
             this.bull = bull;
             this.neck = neck;
             this.tail = tail;
             tailRest = tail.localRotation;
             this.legs = legs;
             this.dust = dust;
+            this.sound = sound;
             rest = legs.ConvertAll(leg => leg.localPosition).ToArray();
             originalFov = camera.fieldOfView;
             banners = new EntranceBanners(camera);
             this.walkBull = walkBull;
             if (walkBull) tunnel = gates.OpenTunnel();
-            sound = bull.gameObject.AddComponent<AudioSource>();
-            sound.playOnAwake = false;
             matador.Cape.SetActive(true);
+            twin?.Cape.SetActive(true);
             if (walkBull) bull.localPosition = Vector3.back * WalkDistance;
             camera.orthographic = false;
             RevealMatador();
@@ -67,13 +66,14 @@ namespace BullFighting
             // Later rounds cut straight from the gate reveal to the wide shot.
             if (!walkBull && before < BullTime && time >= BullTime) time += WideTime - BullTime;
             if (time >= EndTime) return false;
-            if (before < DoorTime && time >= DoorTime) sound.PlayOneShot(gate, 0.72f);
+            if (before < DoorTime && time >= DoorTime) sound.Play(ArenaCue.GateOpen);
+            if (before < NameTime && time >= NameTime) sound.Play(ArenaCue.Cheer, 0.45f);
             if (before < BullTime && time >= BullTime)
             {
+                if (walkBull) sound.Play(ArenaCue.Snort);
                 banners.Hide();
                 gates.Swing(0f);
-                matador.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-                matador.Pose(0f, 0f);
+                RestMatadors();
             }
             if (before < WideTime && time >= WideTime)
             {
@@ -82,11 +82,7 @@ namespace BullFighting
                 gates.Close();
                 camera.orthographic = true;
             }
-            if (before < StartTime && time >= StartTime)
-            {
-                sound.pitch = 1f;
-                sound.PlayOneShot(cloth, 0.55f);
-            }
+            if (before < StartTime && time >= StartTime) sound.Play(ArenaCue.Cape);
 
             if (time < BullTime) RevealMatador();
             else if (time < WideTime) WalkOut(before);
@@ -121,6 +117,11 @@ namespace BullFighting
             if (centerStart) position.z = (radii.y - 2.5f + position.z) / scale;
             matador.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, -24f * arc, 8f * arc));
             matador.Pose(arc, flourish);
+            if (twin != null)
+            {
+                twin.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, 24f * arc, -8f * arc));
+                twin.Pose(arc, flourish);
+            }
 
             float push = Ease(0f, BullTime, time);
             float frame = Ease(0.4f, 1.35f, time);
@@ -162,8 +163,7 @@ namespace BullFighting
             int step = Mathf.FloorToInt(steps);
             if (step > 0 && before < BullTime + step * Beat)
             {
-                sound.pitch = step % 2 == 0 ? 0.96f : 1.03f;
-                sound.PlayOneShot(hoof, Mathf.Lerp(0.46f, 0.78f, progress));
+                sound.Play(ArenaCue.Hoof, Mathf.Lerp(0.55f, 1f, progress), step % 2 == 0 ? 0.96f : 1.03f);
                 if (bull.position.z > -radii.y) dust.Stamp((step - 1) % 2);
             }
 
@@ -189,6 +189,16 @@ namespace BullFighting
             camera.transform.SetPositionAndRotation(focus - rotation * Vector3.forward * 30f, rotation);
         }
 
+        void RestMatadors()
+        {
+            matador.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            matador.Pose(0f, 0f);
+            if (twin == null) return;
+            twin.Cape.SetActive(false);
+            twin.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            twin.Pose(0f, 0f);
+        }
+
         void RestBull()
         {
             bull.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -201,7 +211,6 @@ namespace BullFighting
         public void Dispose()
         {
             banners.Dispose();
-            if (sound) Object.Destroy(sound);
             if (tunnel) Object.Destroy(tunnel);
             if (camera)
             {
@@ -211,8 +220,7 @@ namespace BullFighting
             if (!bull || !matador.Root) return;
             gates.Close();
             matador.Cape.SetActive(false);
-            matador.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            matador.Pose(0f, 0f);
+            RestMatadors();
             RestBull();
             dust.Clear();
         }

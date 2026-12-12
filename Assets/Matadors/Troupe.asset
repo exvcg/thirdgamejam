@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Troupe
   m_EditorClassIdentifier:
   variant: 5
-  displayName: "곡예단!"
+  displayName: "엘 볼라도르"
+  twins: 0
   tuning: {fileID: 0}

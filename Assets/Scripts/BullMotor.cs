@@ -27,8 +27,6 @@ namespace BullFighting
         int recoilStep;
         int recoilSteps;
         float wallRampScale;
-        public Rect panelRect;
-        public bool panelVisible;
         public Camera viewCamera;
         internal bool ShoulderView { get; set; }
         public Transform head;
@@ -258,7 +256,6 @@ namespace BullFighting
                 var mouse = Mouse.current;
                 if (mouse == null || viewCamera == null) return;
                 var cursor = mouse.position.ReadValue();
-                if (panelVisible && panelRect.Contains(new Vector2(cursor.x, Screen.height - cursor.y))) return;
                 if (ShoulderView)
                 {
                     float x = viewCamera.ScreenToViewportPoint(cursor).x * 2f - 1f;

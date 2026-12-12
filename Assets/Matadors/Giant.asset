@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Giant
   m_EditorClassIdentifier:
   variant: 7
-  displayName: "거대 투우사!"
+  displayName: "엘 마에스트로"
+  twins: 0
   tuning: {fileID: 0}

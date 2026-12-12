@@ -65,6 +65,9 @@ namespace BullFighting
         Vector2 MovementRadii => Fence - Vector2.one * Clearance;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
+        MatadorEnemy partner;
+        int twinSide;
+        bool ownsTauntLap;
         float nextSpecial;
         double fireAt;
         float patternReadyAt;
@@ -116,13 +119,17 @@ namespace BullFighting
             gameObject.SetActive(false);
         }
 
-        internal void Spawn(Variant variant, bool atGate = false, MatadorTuning tuning = null)
+        internal void Spawn(Variant variant, bool atGate = false, MatadorTuning tuning = null,
+            MatadorEnemy other = null, int spawnSide = 0)
         {
+            partner = other;
+            twinSide = spawnSide;
+            ownsTauntLap = false;
             Kind = variant;
             if (tuning) settings = tuning;
             transform.localScale = Vector3.one * BodyScale;
             spawn.y = transform.parent.position.y + BodyHeight * BodyScale;
-            Vector3 position = spawn;
+            Vector3 position = spawn + transform.parent.right * (twinSide * (atGate ? 0.75f : 1.6f));
             position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
             if (IsNinja) ninja.Show();
             if (IsGiant) position = transform.parent.position + Vector3.up * (BodyHeight * BodyScale);
@@ -159,7 +166,7 @@ namespace BullFighting
             ClearDarts();
             substituting = recovering = throwingStar = false;
             patternReadyAt = Time.fixedTime;
-            nextTaunt = Time.fixedTime + settings.tauntInterval;
+            nextTaunt = Time.fixedTime + settings.tauntInterval * (twinSide > 0 ? 1.5f : 1f);
             float interval = Kind switch
             {
                 Variant.Shotgun => settings.shotgunInterval,
@@ -290,6 +297,9 @@ namespace BullFighting
                 return;
             }
 
+            if (!bull.TauntLap) ownsTauntLap = false;
+            // Only the twin that triggered the lap should dodge the forced charge.
+            if (partner && bull.TauntLap && !ownsTauntLap) return;
             if (Kind == Variant.Basic && (TauntZone.activeSelf || bull.TauntLap))
             {
                 TickBasicTaunt();
@@ -352,7 +362,7 @@ namespace BullFighting
             }
 
             if (Time.fixedTime >= nextSpecial && TryStartSpecial()) return;
-            if (Time.fixedTime >= nextTaunt)
+            if (Time.fixedTime >= nextTaunt && (!partner || !partner.TauntZone.activeSelf))
             {
                 streaks.Stop();
                 var mark = body.position;
@@ -384,7 +394,10 @@ namespace BullFighting
                 float radius = settings.basicTauntRadius * progress;
                 TauntZone.transform.localScale = Vector3.one * (2f * radius);
                 if (!bull.TauntLap && bull.TouchesTaunt(body.position, radius))
+                {
+                    ownsTauntLap = true;
                     bull.BeginTauntLap(body.position, hitSettings.lapSeconds);
+                }
 
                 if (remaining <= 0.000001)
                 {
@@ -596,8 +609,17 @@ namespace BullFighting
                 Vector3 candidate = offset + step;
                 if (ArenaScale(candidate) > 1f)
                     step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), distance);
+                // Keep the twins' landing positions and health bars apart.
+                if (partner && partner.isActiveAndEnabled && !partner.InMotion &&
+                    (from + step - partner.to).sqrMagnitude < 1.5f * 1.5f)
+                {
+                    var away = Vector3.ProjectOnPlane(from - partner.to, Vector3.up);
+                    if (away.sqrMagnitude < 0.001f) away = transform.parent.right * twinSide;
+                    var alternative = away.normalized * distance;
+                    step = IsInsideArena(from + alternative) ? alternative : Vector3.zero;
+                }
                 to = from + step;
-                if (largeStep) streaks.Play(step, settings.hopInterval * 0.7f);
+                if (largeStep && step.sqrMagnitude > 0f) streaks.Play(step, settings.hopInterval * 0.7f);
                 moveStarted = Time.fixedTime;
                 nextHop = moveStarted + settings.hopInterval;
             }

@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Basic
   m_EditorClassIdentifier:
   variant: 0
-  displayName: "엘 디에스트로!"
+  displayName: "엘 노바토"
+  twins: 0
   tuning: {fileID: 0}

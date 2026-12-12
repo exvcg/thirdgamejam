@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Joker
   m_EditorClassIdentifier:
   variant: 6
-  displayName: "조커!"
+  displayName: "엘 베네노"
+  twins: 0
   tuning: {fileID: 0}

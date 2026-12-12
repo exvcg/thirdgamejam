@@ -14,12 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   stages:
   - {fileID: 11400000, guid: 9bf8218c188e4395825c5f00cc32b3e9, type: 2}
-  - {fileID: 11400000, guid: a9287f836fe54168b11b395046f9272e, type: 2}
+  - {fileID: 11400000, guid: f9942215fcfa475092626f0d7373bb9a, type: 2}
   - {fileID: 11400000, guid: 572b7fa8e6cc43f081a077305f537f80, type: 2}
-  - {fileID: 11400000, guid: 36991bf48c3e4951b9f3a90496edbe80, type: 2}
-  - {fileID: 11400000, guid: 5712b97b7b7444e58f67818d1c4c9edf, type: 2}
-  - {fileID: 11400000, guid: bed1e12c081f4d158668c80218d2b489, type: 2}
+  - {fileID: 11400000, guid: a9287f836fe54168b11b395046f9272e, type: 2}
   - {fileID: 11400000, guid: 5339f71b7b62415a93a9a18eb33e95fd, type: 2}
+  - {fileID: 11400000, guid: bed1e12c081f4d158668c80218d2b489, type: 2}
   - {fileID: 11400000, guid: 61b688b5b83044bab64d09bafb54e4c4, type: 2}
   victoryTitle: CLEAR!
   victorySeconds: 2.5

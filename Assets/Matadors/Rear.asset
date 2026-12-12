@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Rear
   m_EditorClassIdentifier:
   variant: 2
-  displayName: "라 솜브라!"
+  displayName: "라 솜브라"
+  twins: 0
   tuning: {fileID: 0}

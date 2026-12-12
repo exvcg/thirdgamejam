@@ -22,10 +22,6 @@ namespace BullFighting
             readonly Vector2 radii;
             VictoryCrowd crowd;
             readonly EntranceBanners banners;
-            readonly AudioSource sound;
-            readonly AudioClip hoof = Resources.Load<AudioClip>("EntranceAudio/Hoof");
-            readonly AudioClip crash = Resources.Load<AudioClip>("EntranceAudio/Gate");
-            readonly AudioClip cloth = Resources.Load<AudioClip>("EntranceAudio/Cloth");
             float stride;
             Vector2Int titleSize;
 
@@ -83,8 +79,6 @@ namespace BullFighting
                 // The head is above and ahead of the rig pivot. Leave room for the horns.
                 finish = camera.transform.TransformPoint(0f, -0.46f, 2.27f);
                 banners = new EntranceBanners(camera);
-                sound = bull.gameObject.AddComponent<AudioSource>();
-                sound.playOnAwake = false;
             }
 
             public void Tick(float dt)
@@ -102,7 +96,7 @@ namespace BullFighting
                         arena.BreakWall(wall);
                         crowd = new VictoryCrowd(arena.activeArena, radii, contact - center);
                         arena.dust.Burst(contact + Vector3.forward * 1.3f, Vector3.forward);
-                        Play(crash, 0.68f, 1f);
+                        arena.sound.Play(ArenaCue.Wall);
                     }
 
                     if (TimeElapsed < ImpactTime) Approach();
@@ -114,7 +108,7 @@ namespace BullFighting
                         if (before < JumpTime)
                         {
                             arena.dust.Burst(center + Vector3.forward * 0.65f, Vector3.back);
-                            Play(hoof, 0.72f, 1f);
+                            arena.sound.Play(ArenaCue.Dash);
                         }
                         Jump();
                     }
@@ -123,7 +117,7 @@ namespace BullFighting
 
                     if (TimeElapsed >= FreezeTime)
                     {
-                        Play(hoof, 0.58f, 0.95f);
+                        arena.sound.Play(ArenaCue.Hit);
                         arena.PauseTime();
                     }
                     return;
@@ -131,7 +125,11 @@ namespace BullFighting
 
                 float reveal = FreezeTime + TitleDelay;
                 if (TimeElapsed < reveal) return;
-                if (before < reveal) Play(cloth, 1f, 0.8f);
+                if (before < reveal)
+                {
+                    arena.sound.Play(ArenaCue.Victory);
+                    arena.sound.Play(ArenaCue.Cheer);
+                }
                 titleSize = size;
                 banners.DrawVictory(arena.sequence ? arena.sequence.victoryTitle : null,
                     Mathf.InverseLerp(reveal, reveal + TitleSeconds, TimeElapsed));
@@ -240,26 +238,18 @@ namespace BullFighting
                         (i % 2 == 0 ? -0.65f : 0.65f) + step * 0.24f);
                     leg.SetLocalPositionAndRotation(foot, Quaternion.Euler(-35f * step, 0f, 0f));
                 }
-                if (beat != Mathf.FloorToInt(stride)) Play(hoof, 1.03f + 0.08f * (beat % 2), 0.48f);
+                if (beat != Mathf.FloorToInt(stride)) arena.sound.Play(ArenaCue.Hoof, 0.58f, 1.03f + 0.08f * (beat % 2));
                 arena.dust.TickDash(run > 0.4f, bull);
                 arena.faceEffects.Tick(arena.redEyes && TimeElapsed < ChargeTime, run, Time.unscaledDeltaTime, emitBreath: false);
             }
 
             float Ease(float from, float to) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, TimeElapsed));
 
-            void Play(AudioClip clip, float pitch, float volume)
-            {
-                if (!clip) return;
-                sound.pitch = pitch;
-                sound.PlayOneShot(clip, volume);
-            }
-
             public void Dispose()
             {
                 if (crowd != null)
                     foreach (var spectator in arena.activeArena.spectators) spectator.Rest();
                 banners.Dispose();
-                if (sound) Destroy(sound);
                 if (body) body.detectCollisions = true;
                 if (!bull) return;
                 arena.eyeMaterial.color = eyeColor;

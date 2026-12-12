@@ -38,11 +38,7 @@ namespace BullFighting
                 diamonds[i] = diamond.rectTransform;
                 diamonds[i].localRotation = Quaternion.Euler(0f, 0f, 45f);
             }
-            nameFont = Font.CreateDynamicFontFromOSFont(new[]
-            {
-                "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans CJK KR",
-                "Noto Sans KR", "NanumGothic", "Arial"
-            }, 64);
+            nameFont = CreateNameFont(64);
             startFont = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Arial" }, 84);
             Hide();
         }
@@ -72,15 +68,15 @@ namespace BullFighting
             rush.SetFloat("_Travel", travel);
         }
 
+        internal static Font CreateNameFont(int size) => Font.CreateDynamicFontFromOSFont(new[]
+            {
+                "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans CJK KR",
+                "Noto Sans KR", "NanumGothic", "Arial"
+            }, size);
+
         public void DrawName(string bossName, float progress)
         {
-            string name = string.IsNullOrWhiteSpace(bossName) ? "EL DIESTRO!" : bossName;
-            foreach (char c in name)
-            {
-                if (c < '가' || c > '힣' || (nameFont && nameFont.HasCharacter(c))) continue;
-                name = "EL DIESTRO!";
-                break;
-            }
+            string name = string.IsNullOrWhiteSpace(bossName) ? "엘 노바토" : bossName;
             float width = canvas.worldCamera.pixelWidth;
             float height = canvas.worldCamera.pixelHeight;
             float length = Mathf.Min(height * 1.08f, width * 0.71f);

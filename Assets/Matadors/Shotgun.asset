@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: Shotgun
   m_EditorClassIdentifier:
   variant: 1
-  displayName: "엘 트루에노!"
+  displayName: "엘 트루에노"
+  twins: 0
   tuning: {fileID: 0}

@@ -41,7 +41,6 @@ namespace BullFighting
         internal float JumpProgress => Circling ? Mathf.Clamp01((circleStep - 1f +
             (Time.time - Time.fixedTime) / Time.fixedDeltaTime) / approachSteps) : 0f;
         float entryDistance, trackSpeed, arcSeconds, returnSeconds;
-        float preDashSpeed, returnSpeed;
         Vector3 exitPoint, turnControl;
         readonly float[] returnDistances = new float[49];
         int approachSteps, circleStep;
@@ -125,8 +124,7 @@ namespace BullFighting
                 dashDuration = dashRemaining = steps * Time.fixedDeltaTime;
                 dashDistance = NextDashDistance;
                 // Sample once so consecutive boosts cannot compound above the driving cap.
-                preDashSpeed = Mathf.Min(Speed, MaxSpeed);
-                dashSpeedFloor = preDashSpeed * 1.1f;
+                dashSpeedFloor = Mathf.Min(Speed, MaxSpeed) * 1.1f;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
             }
@@ -182,13 +180,11 @@ namespace BullFighting
             }
             if (leavingCircle)
             {
-                // The final MoveRotation has now been simulated. Don't carry its spin
-                // or count the scripted arc as distance travelled under player control.
+                // Stop at the center before normal acceleration resumes next step.
                 leavingCircle = false;
                 Circling = false;
-                body.angularVelocity = Vector3.zero;
-                body.linearVelocity = Forward * returnSpeed;
-                displacement = Vector3.zero;
+                commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+                return;
             }
             if (Provoked)
             {
@@ -317,8 +313,7 @@ namespace BullFighting
                 returnDistances[i] = returnDistances[i - 1] + Vector3.Distance(previous, point);
                 previous = point;
             }
-            returnSpeed = Mathf.Min(preDashSpeed, MaxSpeed);
-            float duration = 2f * returnDistances[count] / (trackSpeed + returnSpeed);
+            float duration = 2f * returnDistances[count] / trackSpeed;
             returnSeconds = Mathf.Max(dt, Mathf.RoundToInt((arcSeconds + duration) / dt) * dt - arcSeconds);
         }
 
@@ -330,11 +325,11 @@ namespace BullFighting
 
         Vector3 ReturnToCenter(float t)
         {
-            // Integral of a smoothstep speed blend, normalized to the curve length.
-            float integral = trackSpeed * t + (returnSpeed - trackSpeed) * t * t * t * (1f - 0.5f * t);
+            // Integrate a smooth deceleration from track speed to rest.
+            float integral = trackSpeed * (t - t * t * t * (1f - 0.5f * t));
             int count = returnDistances.Length - 1;
             // Absorb fixed-step rounding in the middle, preserving both endpoint speeds.
-            float residual = returnDistances[count] - 0.5f * (trackSpeed + returnSpeed) * returnSeconds;
+            float residual = returnDistances[count] - 0.5f * trackSpeed * returnSeconds;
             float correction = t * t * t * (10f + t * (6f * t - 15f));
             float distance = returnSeconds * integral + residual * correction;
             int i = 1;
@@ -442,7 +437,9 @@ namespace BullFighting
                 // Preserve the old 2 s travel at the new 1.5 s default, including capped hits.
                 float dt = Time.fixedDeltaTime;
                 float distanceScale = (2f + dt) / (1.5f + dt);
-                recoilVelocity = -commandedVelocity.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
+                Vector3 toCenter = Track.Center - body.position;
+                toCenter.y = 0f;
+                recoilVelocity = toCenter.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
                 recoilDuration = recoilRemaining = tuning.recoilSeconds;
                 AddRage(tuning.ragePerWallHit);
                 WallHit?.Invoke(contact.point);

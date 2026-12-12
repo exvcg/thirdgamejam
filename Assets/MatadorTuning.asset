@@ -11,12 +11,12 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 69c61ac48e14463ab0e066adf6da0c34, type: 3}
   m_Name: MatadorTuning
-  m_EditorClassIdentifier:
+  m_EditorClassIdentifier: 
   minimumHealth: 3
   maximumHealth: 5
   tauntInterval: 10
-  tauntDuration: 3
-  ragePerTaunt: 50
+  tauntDuration: 2
+  ragePerTaunt: 30
   patternRecoverySeconds: 1
   hopInterval: 0.5
   stepDistance: 1

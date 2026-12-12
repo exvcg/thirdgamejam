@@ -31,7 +31,7 @@ MonoBehaviour:
   stage2Rage: 30
   stage3Rage: 50
   stage2Speed: 33
-  maxRageSpeed: 45
+  maxRageSpeed: 40
   turnAcceleration: 13
   angularFriction: 3
   maxAngularSpeed: 4

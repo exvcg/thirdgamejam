@@ -10,7 +10,7 @@ namespace BullFighting
         [Range(4, 22)] public float maxSpeed = 13f;
         [Range(0.1f, 4)] public float forwardFriction = 0.8f;
         [Range(0.2f, 12)] public float lateralFriction = 2.5f;
-        [Min(0)] public float braking = 7f;
+        [Min(0.02f)] public float dashSeconds = 2f;
 
         [Header("Steering")]
         [Range(2, 30)] public float turnAcceleration = 13f;
@@ -22,6 +22,6 @@ namespace BullFighting
         [Header("Wall impact")]
         [Range(0, 1)] public float reboundRatio = 0.65f;
         [Min(0)] public float minimumReboundSpeed = 3f;
-        [Range(0, 1)] public float recoilSeconds = 0.24f;
+        [Range(0, 5)] public float recoilSeconds = 2f;
     }
 }

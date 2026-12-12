@@ -10,16 +10,22 @@ namespace BullFighting
         public ControlMode mode;
         public bool controlsEnabled = true;
         public BullTuning tuning;
+        Vector3 commandedVelocity;
+        Vector3 recoilVelocity;
+        float recoilDuration;
         float recoilRemaining;
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
 
-        public float Speed => body == null ? 0f : body.linearVelocity.magnitude;
-        public bool Charging => controlsEnabled && focused && !brake && recoilRemaining <= 0f;
+        public Vector3 Velocity => body == null ? Vector3.zero : body.linearVelocity;
+        public float Speed => Velocity.magnitude;
+        public bool Recoiling => recoilRemaining > 0f;
+        public bool Dashing => dashRemaining > 0f;
+        float dashRemaining;
+        Vector3 dashDirection;
         public Vector3 AimDirection { get; private set; }
         Rigidbody body;
-        bool brake;
         bool focused = true;
 
         void Awake()
@@ -36,20 +42,24 @@ namespace BullFighting
         void Update()
         {
             AimDirection = Vector3.zero;
-            brake = false;
-            if (!controlsEnabled || !focused) return;
+            if (Dashing || !controlsEnabled || !focused) return;
             var keyboard = Keyboard.current;
-            brake = keyboard != null && keyboard.spaceKey.isPressed;
+            if (!Recoiling && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
+            {
+                dashDirection = body.rotation * Vector3.forward;
+                dashRemaining = tuning.dashSeconds;
+                return;
+            }
             if (mode == ControlMode.Mouse)
             {
                 var mouse = Mouse.current;
-                if (mouse == null || !mouse.leftButton.isPressed || viewCamera == null) return;
+                if (mouse == null || viewCamera == null) return;
                 var cursor = mouse.position.ReadValue();
                 if (panelVisible && panelRect.Contains(new Vector2(cursor.x, Screen.height - cursor.y))) return;
                 var ray = viewCamera.ScreenPointToRay(cursor);
-                if (new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float distance))
+                if (new Plane(Vector3.up, transform.position).Raycast(ray, out float distance))
                 {
-                    var delta = ray.GetPoint(distance) - body.position;
+                    var delta = ray.GetPoint(distance) - transform.position;
                     delta.y = 0f;
                     // The cursor specifies heading only, never a destination or an arrival brake.
                     if (delta.sqrMagnitude > tuning.mouseDeadZone * tuning.mouseDeadZone) AimDirection = delta.normalized;
@@ -68,11 +78,27 @@ namespace BullFighting
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            if (Dashing)
+            {
+                body.angularVelocity = Vector3.zero;
+                commandedVelocity = dashDirection * tuning.maxSpeed;
+                dashRemaining -= dt;
+                if (dashRemaining < 0.00001f) dashRemaining = 0f;
+            }
+            else
+            {
+                Vector3 forward = body.rotation * Vector3.forward;
+                StepSteering(forward, dt);
+                commandedVelocity = Recoiling ? StepRecoil(dt) : StepDrive(forward, dt);
+            }
+            body.linearVelocity = commandedVelocity;
+        }
+
+        void StepSteering(Vector3 forward, float dt)
+        {
             body.maxAngularVelocity = tuning.maxAngularSpeed;
-            Vector3 forward = body.rotation * Vector3.forward;
-            Vector3 right = body.rotation * Vector3.right;
             float angularSpeed = body.angularVelocity.y;
-            if (controlsEnabled && focused && !brake && AimDirection.sqrMagnitude > 0f)
+            if (controlsEnabled && focused && AimDirection.sqrMagnitude > 0f)
             {
                 float error = Vector3.SignedAngle(forward, AimDirection, Vector3.up) * Mathf.Deg2Rad;
                 // Turning becomes heavier at speed; angular velocity survives direction changes.
@@ -82,34 +108,48 @@ namespace BullFighting
             angularSpeed *= Mathf.Exp(-tuning.angularFriction * dt);
             body.angularVelocity = Vector3.up * Mathf.Clamp(angularSpeed, -tuning.maxAngularSpeed, tuning.maxAngularSpeed);
 
-            Vector3 velocity = body.linearVelocity;
-            float forwardSpeed = Vector3.Dot(velocity, forward) * Mathf.Exp(-(tuning.forwardFriction + (brake ? tuning.braking : 0f)) * dt);
-            float sideSpeed = Vector3.Dot(velocity, right) * Mathf.Exp(-(tuning.lateralFriction + (brake ? tuning.braking : 0f)) * dt);
-            if (Charging) forwardSpeed += tuning.acceleration * dt;
-            recoilRemaining = Mathf.Max(0f, recoilRemaining - dt);
-            body.linearVelocity = Vector3.ClampMagnitude(forward * forwardSpeed + right * sideSpeed, tuning.maxSpeed);
         }
 
-        void OnCollisionEnter(Collision collision)
+        Vector3 StepRecoil(float dt)
         {
-            // Adjacent wall segments can report the same impact.
-            if (collision.rigidbody != null || collision.contactCount == 0 || recoilRemaining > 0f) return;
-            Vector3 normal = collision.GetContact(0).normal;
-            normal.y = 0f;
-            normal.Normalize();
-            float impact = -Vector3.Dot(collision.relativeVelocity, normal);
-            if (impact <= 0f) return;
+            Vector3 velocity = recoilVelocity * (recoilRemaining / recoilDuration);
+            recoilRemaining = Mathf.Max(0f, recoilRemaining - dt);
+            if (recoilRemaining < 0.00001f) recoilRemaining = 0f;
+            return velocity;
+        }
 
-            // Keep sliding along the wall while replacing the resolved normal speed.
-            float rebound = Mathf.Max(tuning.minimumReboundSpeed, impact * tuning.reboundRatio);
-            Vector3 slide = Vector3.ProjectOnPlane(body.linearVelocity, normal);
-            body.linearVelocity = Vector3.ClampMagnitude(slide + normal * rebound, tuning.maxSpeed);
-            recoilRemaining = tuning.recoilSeconds;
+        Vector3 StepDrive(Vector3 forward, float dt)
+        {
+            Vector3 velocity = body.linearVelocity;
+            Vector3 right = body.rotation * Vector3.right;
+            float forwardSpeed = Vector3.Dot(velocity, forward) * Mathf.Exp(-tuning.forwardFriction * dt);
+            float sideSpeed = Vector3.Dot(velocity, right) * Mathf.Exp(-tuning.lateralFriction * dt);
+            if (controlsEnabled && focused) forwardSpeed += tuning.acceleration * dt;
+            return Vector3.ClampMagnitude(forward * forwardSpeed + right * sideSpeed, tuning.maxSpeed);
+        }
+
+        void OnCollisionEnter(Collision collision) => TryStartRecoil(collision);
+        void OnCollisionStay(Collision collision) => TryStartRecoil(collision);
+
+        void TryStartRecoil(Collision collision)
+        {
+            if (Recoiling || collision.rigidbody != null) return;
+            for (int i = 0; i < collision.contactCount; i++)
+            {
+                if (Vector3.Dot(commandedVelocity, collision.GetContact(i).normal) >= 0f) continue;
+                dashRemaining = 0f;
+                float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
+                recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, tuning.maxSpeed);
+                recoilDuration = recoilRemaining = tuning.recoilSeconds;
+                return;
+            }
         }
 
         public void ResetBull()
         {
+            dashRemaining = 0f;
             recoilRemaining = 0f;
+            commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
             body.position = new Vector3(-6f, 0.7f, 0f);
             body.rotation = Quaternion.Euler(0f, 90f, 0f);

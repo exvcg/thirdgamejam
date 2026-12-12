@@ -5,10 +5,13 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed class MatadorEnemy : MonoBehaviour
     {
-        enum Motion { Hopping, Knockback, Airborne }
+        public event System.Action Hit;
+        public bool InMotion => flight != null;
+        MatadorFlight flight;
+        BullHitTuning hitSettings;
         const float BodyHeight = 0.9f;
         const float BodyRadius = 0.35f;
-        Motion motion;
+
         BullMotor bull;
         MatadorTuning settings;
         Rigidbody body;
@@ -19,9 +22,10 @@ namespace BullFighting
         float nextTaunt, nextHop, moveStarted;
         public int Health { get; private set; }
 
-        public void Initialize(MatadorTuning tuning, BullMotor player, GameObject redCape, Vector2 radii)
+        public void Initialize(MatadorTuning tuning, BullMotor player, GameObject redCape, Vector2 radii, BullHitTuning hit)
         {
             settings = tuning;
+            hitSettings = hit;
             bull = player;
             cape = redCape;
             arenaRadii = radii;
@@ -49,7 +53,7 @@ namespace BullFighting
 
         void StartHopping(Vector3 position)
         {
-            motion = Motion.Hopping;
+            flight = null;
             hitbox.enabled = true;
             from = to = position;
             moveStarted = Time.fixedTime - settings.hopInterval;
@@ -58,33 +62,24 @@ namespace BullFighting
 
         void FixedUpdate()
         {
-            switch (motion)
+            if (InMotion)
             {
-                case Motion.Hopping:
-                    if (Time.fixedTime >= nextTaunt)
-                    {
-                        if (!bull.Provoked) bull.BeginTaunt(transform, settings.ragePerTaunt);
-                        nextTaunt = Time.fixedTime + settings.tauntInterval;
-                    }
-                    cape.SetActive(bull.Provoked);
-                    Hop();
-                    break;
-                case Motion.Knockback:
-                    var position = Vector3.MoveTowards(body.position, to, settings.knockbackSpeed * Time.fixedDeltaTime);
-                    body.MovePosition(position);
-                    if (position == to) BeginFlight();
-                    break;
-                case Motion.Airborne:
-                    float t = MoveInArc(settings.flightSeconds, settings.flightHeight);
-                    if (t >= 1f)
-                    {
-                        if (Health == 0) gameObject.SetActive(false);
-                        else StartHopping(to);
-                    }
-                    break;
+                body.MovePosition(flight.Position);
+                if (flight.Progress >= 1f)
+                {
+                    StartHopping(flight.Position);
+                    if (Health == 0) gameObject.SetActive(false);
+                }
+                return;
             }
+            if (Time.fixedTime >= nextTaunt)
+            {
+                if (!bull.Provoked) bull.BeginTaunt(transform, settings.ragePerTaunt);
+                nextTaunt = Time.fixedTime + settings.tauntInterval;
+            }
+            cape.SetActive(bull.Provoked);
+            Hop();
         }
-
         void Hop()
         {
             if (Time.fixedTime >= nextHop)
@@ -115,40 +110,22 @@ namespace BullFighting
             return t;
         }
 
-        void OnTriggerEnter(Collider other)
-        {
-            if (motion != Motion.Hopping || other.attachedRigidbody == null ||
-                other.attachedRigidbody.gameObject != bull.gameObject) return;
+        void OnTriggerEnter(Collider other) => TryHit(other);
+        void OnTriggerStay(Collider other) => TryHit(other);
 
-            Vector3 direction = bull.Velocity;
-            direction.y = 0f;
-            if (direction.sqrMagnitude < 0.0001f) direction = bull.transform.forward;
-            direction.Normalize();
-            Health--;
+        void TryHit(Collider other)
+        {
+            if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
+            // A forced taunt charge still releases control on contact, but deals no damage.
             bull.EndTaunt();
+            if (!bull.DashStep) return;
+            Health--;
             cape.SetActive(false);
             hitbox.enabled = false;
-            motion = Motion.Knockback;
-            // Sweep at wall height even if the bull caught the matador mid-hop.
-            Vector3 origin = body.position;
-            origin.y = spawn.y;
-            float distance = 2f * arenaRadii.magnitude;
-            foreach (var hit in Physics.SphereCastAll(origin, BodyRadius, direction, distance,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-            {
-                if (hit.rigidbody == null) distance = Mathf.Min(distance, hit.distance);
-            }
-            to = origin + direction * distance;
-        }
-
-        void BeginFlight()
-        {
-            motion = Motion.Airborne;
-            moveStarted = Time.fixedTime;
-            from = to;
-            float radius = Mathf.Min(settings.landingRadius, Mathf.Min(arenaRadii.x, arenaRadii.y) - 1f);
-            Vector2 landing = Random.insideUnitCircle * radius;
-            to = transform.parent.position + new Vector3(landing.x, BodyHeight, landing.y);
+            var center = transform.parent.position + Vector3.up * BodyHeight;
+            flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii, BodyRadius);
+            bull.BeginCircle(flight);
+            Hit?.Invoke();
         }
     }
 }

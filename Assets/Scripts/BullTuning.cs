@@ -11,6 +11,8 @@ namespace BullFighting
         [Range(0.1f, 4)] public float forwardFriction = 0.8f;
         [Range(0.2f, 12)] public float lateralFriction = 2.5f;
         [Min(0.02f)] public float dashSeconds = 2f;
+        [Range(0.5f, 5f)] public float dashSpeedMultiplier = 1f;
+        public float DashSpeed => maxSpeed * dashSpeedMultiplier;
 
         [Header("Steering")]
         [Range(2, 30)] public float turnAcceleration = 13f;

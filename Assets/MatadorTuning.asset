@@ -19,7 +19,3 @@ MonoBehaviour:
   hopInterval: 0.5
   stepDistance: 1
   hopHeight: 0.35
-  knockbackSpeed: 24
-  flightSeconds: 2
-  flightHeight: 4
-  landingRadius: 4

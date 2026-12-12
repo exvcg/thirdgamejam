@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 33801b2512e348ce89be28ea7ed97720, type: 3}
   m_Name: BullCameraTuning
   m_EditorClassIdentifier: 
-  orthographicSize: 7
+  orthographicSize: 8
   dashZoomMultiplier: 1.12
   dashZoomSeconds: 0.25
   pitch: 62

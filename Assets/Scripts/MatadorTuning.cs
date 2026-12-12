@@ -17,11 +17,5 @@ namespace BullFighting
         [Min(0.1f)] public float hopInterval = 0.5f;
         [Min(0.1f)] public float stepDistance = 1f;
         [Min(0f)] public float hopHeight = 0.35f;
-
-        [Header("Wall impact and landing")]
-        [Min(1f)] public float knockbackSpeed = 24f;
-        [Min(0.1f)] public float flightSeconds = 2f;
-        [Min(0f)] public float flightHeight = 4f;
-        [Min(0f)] public float landingRadius = 4f;
     }
 }

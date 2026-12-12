@@ -22,6 +22,12 @@ namespace BullFighting
         public float Speed => Velocity.magnitude;
         public bool Recoiling => recoilRemaining > 0f;
         public bool Dashing => dashRemaining > 0f;
+        // Trigger callbacks run after FixedUpdate consumes the last dash step.
+        public bool DashStep { get; private set; }
+        public Vector3 DashDirection => dashDirection;
+        public bool Circling => lap != null;
+        MatadorFlight lap;
+        Vector3 circleCenter, circleStart;
         float dashRemaining;
         Vector3 dashDirection;
         Transform tauntTarget;
@@ -47,7 +53,7 @@ namespace BullFighting
         {
             if (Provoked) return;
             AimDirection = Vector3.zero;
-            if (Dashing || !controlsEnabled || !focused) return;
+            if (Dashing || Circling || !controlsEnabled || !focused) return;
             var keyboard = Keyboard.current;
             if (!Recoiling && keyboard != null && keyboard.spaceKey.wasPressedThisFrame)
             {
@@ -83,6 +89,12 @@ namespace BullFighting
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            DashStep = Dashing;
+            if (Circling)
+            {
+                WalkCircle(dt);
+                return;
+            }
             if (Provoked)
             {
                 Vector3 direction = tauntTarget.position - body.position;
@@ -95,7 +107,7 @@ namespace BullFighting
             else if (Dashing)
             {
                 body.angularVelocity = Vector3.zero;
-                commandedVelocity = dashDirection * tuning.maxSpeed;
+                commandedVelocity = dashDirection * tuning.DashSpeed;
                 dashRemaining -= dt;
                 if (dashRemaining < 0.00001f) dashRemaining = 0f;
             }
@@ -106,6 +118,33 @@ namespace BullFighting
                 commandedVelocity = Recoiling ? StepRecoil(dt) : StepDrive(forward, dt);
             }
             body.linearVelocity = commandedVelocity;
+        }
+
+        public void BeginCircle(MatadorFlight flight)
+        {
+            lap = flight;
+            var center = flight.circleCenter;
+            dashRemaining = recoilRemaining = 0f;
+            DashStep = false;
+            AimDirection = Vector3.zero;
+            commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+            circleCenter = new Vector3(center.x, body.position.y, center.z);
+            circleStart = body.position - circleCenter;
+            if (circleStart.sqrMagnitude < 0.001f) circleStart = -dashDirection;
+        }
+
+        void WalkCircle(float dt)
+        {
+            float progress = lap.Progress;
+            var radial = Quaternion.AngleAxis(360f * progress, Vector3.up) * circleStart;
+            float radius = Mathf.SmoothStep(circleStart.magnitude, lap.circleRadius, progress * 4f);
+            var goal = circleCenter + radial.normalized * radius;
+            commandedVelocity = (goal - body.position) / dt;
+            if (progress >= 1f) lap = null;
+            body.linearVelocity = commandedVelocity;
+            body.angularVelocity = Vector3.zero;
+            if (commandedVelocity.sqrMagnitude > 0.001f)
+                body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(commandedVelocity), 360f * dt));
         }
 
         void StepSteering(Vector3 forward, float dt)
@@ -147,7 +186,7 @@ namespace BullFighting
 
         void TryStartRecoil(Collision collision)
         {
-            if (Recoiling || collision.rigidbody != null) return;
+            if (Circling || Recoiling || collision.rigidbody != null) return;
             for (int i = 0; i < collision.contactCount; i++)
             {
                 if (Vector3.Dot(commandedVelocity, collision.GetContact(i).normal) >= 0f) continue;
@@ -180,6 +219,8 @@ namespace BullFighting
         {
             tauntTarget = null;
             pendingRage = Rage = 0;
+            lap = null;
+            DashStep = false;
             dashRemaining = 0f;
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;

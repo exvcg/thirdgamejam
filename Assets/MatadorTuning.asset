@@ -30,5 +30,10 @@ MonoBehaviour:
   shotgunRange: 32
   shotgunAngle: 40
   ragePerShotgunHit: 30
+  dartInterval: 1
+  dartMinimumDistance: 6
+  dartWindup: 0.45
+  dartSpeed: 18
+  dartTurnLockSeconds: 5
   rearAppearInterval: 5
   rearAppearDistance: 6

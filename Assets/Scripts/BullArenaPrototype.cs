@@ -7,7 +7,7 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         static readonly string[] CelebrationLabels = { "Buck in place", "Return to center" };
-        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Rear", "Counter" };
+        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Rear", "Counter", "Dart" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
         const float PracticeRadius = 25f;
@@ -195,12 +195,26 @@ namespace BullFighting
                     red,
                     Material("Shotgun amber", new Color(1f, 0.61f, 0.12f)),
                     Material("Rear teal", new Color(0.12f, 0.73f, 0.67f)),
-                    Material("Counter violet", new Color(0.62f, 0.24f, 0.95f))
+                    Material("Counter violet", new Color(0.62f, 0.24f, 0.95f)),
+                    Material("Dart green", new Color(0.44f, 0.85f, 0.16f))
                 };
                 matadorBody = matadorModel.Root.Find("Jacket").GetComponent<Renderer>();
+                var dart = new GameObject("Matador dart").AddComponent<MatadorDart>();
+                dart.transform.SetParent(transform, false);
+                var dartColor = matadorColors[(int)MatadorEnemy.Variant.Dart];
+                var shaft = Shape("Dart", PrimitiveType.Capsule, dart.transform, Vector3.back * 0.2f,
+                    new Vector3(0.09f, 0.27f, 0.09f), dartColor);
+                shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                dart.gameObject.SetActive(false);
+                var aim = new GameObject("Dart aim").AddComponent<LineRenderer>();
+                aim.transform.SetParent(transform, false);
+                aim.sharedMaterial = dartColor;
+                aim.widthMultiplier = 0.08f;
+                aim.positionCount = 2;
+                aim.enabled = false;
                 matador = enemy.AddComponent<MatadorEnemy>();
                 if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
-                matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel, radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]));
+                matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel, radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]), dart, aim);
                 matador.Hit += OnMatadorHit;
                 matador.Dodged += Cheer;
                 matador.DashDodged += OnDashDodged;
@@ -455,6 +469,8 @@ namespace BullFighting
                     StartTest(MatadorEnemy.Variant.Rear);
                 else if (keyboard.digit4Key.wasPressedThisFrame || keyboard.numpad4Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Counter);
+                else if (keyboard.digit5Key.wasPressedThisFrame || keyboard.numpad5Key.wasPressedThisFrame)
+                    StartTest(MatadorEnemy.Variant.Dart);
             }
             if (entrance != null)
             {
@@ -936,6 +952,7 @@ namespace BullFighting
             }
             string bullStatus = motor.Provoked ? "   |   TAUNT" :
                 motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "";
+            if (motor.BlockedTurnSide != 0) bullStatus += motor.BlockedTurnSide < 0 ? "   |   LEFT TURN LOCKED" : "   |   RIGHT TURN LOCKED";
             string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard
                 ? (motor.ShoulderView ? "A/D or Left/Right" : "WASD / arrows") : "Cursor";
             string panelContents = DummyActive ? "tuning" : "matador / tuning";
@@ -947,7 +964,7 @@ namespace BullFighting
 
         void DrawPanel(int id)
         {
-            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Rear   4: Counter");
+            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Rear   4: Counter   5: Dart");
             if (!DummyActive)
             {
                 GUILayout.Label("Matador");

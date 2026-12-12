@@ -70,6 +70,9 @@ namespace BullFighting
         float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
+        float turnLockedUntil;
+        int blockedTurnSide;
+        internal int BlockedTurnSide => Time.fixedTime < turnLockedUntil ? blockedTurnSide : 0;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -459,6 +462,7 @@ namespace BullFighting
             // v = r * omega. Limit residual spin as well as new steering input.
             float limit = Mathf.Min(tuning.maxAngularSpeed,
                 Mathf.Max(0f, forwardSpeed) / Mathf.Max(0.1f, tuning.minTurnRadius));
+            if (angularSpeed * BlockedTurnSide > 0f) angularSpeed = 0f;
             body.angularVelocity = Vector3.up * Mathf.Clamp(angularSpeed, -limit, limit);
         }
 
@@ -504,7 +508,9 @@ namespace BullFighting
 
         void TryStartRecoil(Collision collision)
         {
-            if (Celebrating || collision.rigidbody != null) return;
+            if (collision.rigidbody != null || collision.contactCount == 0) return;
+            ClearDartLock();
+            if (Celebrating) return;
             if (ShotgunRecoil)
             {
                 // Keep the remaining impulse when a wall blocks the shot, even at the rump.
@@ -553,6 +559,7 @@ namespace BullFighting
         internal void ClearMatadorEffects()
         {
             EndTaunt();
+            ClearDartLock();
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -579,6 +586,18 @@ namespace BullFighting
             recoilDuration = recoilRemaining = tuning.recoilSeconds;
             AddRage(rageGain);
         }
+
+        internal void ApplyDartLock(Vector3 contactOffset, Vector3 incoming, float seconds)
+        {
+            Vector3 right = body.rotation * Vector3.right;
+            float side = Vector3.Dot(right, contactOffset);
+            if (Mathf.Abs(side) < 0.001f) side = Vector3.Dot(right, -incoming);
+            blockedTurnSide = side < -0.0001f ? -1 : 1;
+            turnLockedUntil = Time.fixedTime + seconds;
+            if (body.angularVelocity.y * BlockedTurnSide > 0f) body.angularVelocity = Vector3.zero;
+        }
+
+        internal void ClearDartLock() => turnLockedUntil = 0f;
 
         public void ResetBull(Vector3? startPosition = null)
         {

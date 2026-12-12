@@ -29,17 +29,23 @@ namespace BullFighting
         public bool Recoiling => recoilRemaining > 0f;
         bool brakeHeld;
         bool launchPending;
-        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Circling && !RageFull;
+        public bool Braking => brakeHeld && !Recoiling && !Provoked && !Celebrating && !RageFull;
         public bool Dashing => dashRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         public bool DashStep { get; private set; }
         public Vector3 DashDirection => dashDirection;
         public bool Circling { get; private set; }
+        const float BuckDuration = 0.9f;
+        float buckStartedAt;
+        internal bool Bucking { get; private set; }
+        internal bool Celebrating => Bucking || Circling;
         internal BullTrack Track { get; set; }
         bool leavingCircle;
         Vector3 takeoff, takeoffControl, landingControl, entryPoint;
         Quaternion takeoffRotation, landingRotation;
-        internal float JumpProgress => Circling ? Mathf.Clamp01((circleStep - 1f +
+        internal float BuckProgress => Bucking ? Mathf.Clamp01((Time.time - buckStartedAt) / BuckDuration) : 0f;
+        internal float JumpProgress =>
+            Circling ? Mathf.Clamp01((circleStep - 1f +
             (Time.time - Time.fixedTime) / Time.fixedDeltaTime) / approachSteps) : 0f;
         float entryDistance, trackSpeed, arcSeconds, returnSeconds;
         float preDashSpeed, returnSpeed;
@@ -113,7 +119,7 @@ namespace BullFighting
 
         void Update()
         {
-            if (RageFull || Circling) return;
+            if (RageFull || Celebrating) return;
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
@@ -200,6 +206,11 @@ namespace BullFighting
                 return;
             }
             DashStep = Dashing;
+            if (Bucking)
+            {
+                if (Time.fixedTime - buckStartedAt < BuckDuration) return;
+                Bucking = false;
+            }
             if (Circling && !leavingCircle)
             {
                 RunLap(dt);
@@ -309,6 +320,22 @@ namespace BullFighting
             body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 
+        internal void BeginBuck()
+        {
+            StopForCelebration();
+            buckStartedAt = Time.fixedTime;
+            Bucking = true;
+        }
+
+        void StopForCelebration()
+        {
+            brakeHeld = launchPending = false;
+            dashRemaining = recoilRemaining = 0f;
+            DashStep = false;
+            AimDirection = Vector3.zero;
+            commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+        }
+
         internal void BeginCircle(float lapSeconds) => BeginCircle(lapSeconds, dashDirection);
 
         internal void BeginCircle(float lapSeconds, Vector3 direction)
@@ -317,11 +344,7 @@ namespace BullFighting
             if (!Dashing && !DashStep) preDashSpeed = Mathf.Min(Speed, MaxSpeed);
             Circling = true;
             leavingCircle = false;
-            brakeHeld = launchPending = false;
-            dashRemaining = recoilRemaining = 0f;
-            DashStep = false;
-            AimDirection = Vector3.zero;
-            commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+            StopForCelebration();
 
             float dt = Time.fixedDeltaTime;
             trackSpeed = Track.Length / lapSeconds;
@@ -468,7 +491,7 @@ namespace BullFighting
 
         void TryStartRecoil(Collision collision)
         {
-            if (RageFull || Circling || Recoiling || collision.rigidbody != null) return;
+            if (RageFull || Celebrating || Recoiling || collision.rigidbody != null) return;
             for (int i = 0; i < collision.contactCount; i++)
             {
                 var contact = collision.GetContact(i);
@@ -513,6 +536,7 @@ namespace BullFighting
         {
             EndTaunt();
             slowedUntil = 0f;
+            Bucking = false;
             if (!Circling) return;
             Circling = false;
             leavingCircle = false;

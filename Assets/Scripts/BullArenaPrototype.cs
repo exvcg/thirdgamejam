@@ -100,6 +100,14 @@ namespace BullFighting
             ivory = Material("Ivory", new Color(0.96f, 0.87f, 0.64f));
             var dark = Material("Bull charcoal", new Color(0.1f, 0.075f, 0.065f));
             red = Material("Cape", new Color(0.75f, 0.025f, 0.04f));
+            crowdColors = new[]
+            {
+                ivory,
+                Material("Crowd teal", new Color(0.16f, 0.48f, 0.47f)),
+                Material("Crowd ochre", new Color(0.88f, 0.56f, 0.19f)),
+                Material("Crowd blue", new Color(0.24f, 0.34f, 0.54f)),
+                Material("Crowd rose", new Color(0.69f, 0.32f, 0.31f))
+            };
             bool duel = matadorMode == MatadorMode.AI;
             var radii = new Vector2(arenaWidth, arenaDepth) * 0.5f;
             float gateWidth = duel ? ArenaGates.OpeningRadius(radii.x, Segments) : 0f;
@@ -237,7 +245,7 @@ namespace BullFighting
 
         Vector3 LookAhead()
         {
-            if (motor.Circling) return Vector3.zero;
+            if (motor.Celebrating) return Vector3.zero;
             if (motor.RageFull || motor.Provoked || motor.Dashing || motor.mode == BullMotor.ControlMode.Keyboard)
                 return Vector3.ClampMagnitude(motor.Velocity * cameraTuning.lookAheadTime, cameraTuning.keyboardLookAhead);
 
@@ -359,7 +367,7 @@ namespace BullFighting
             var target = motor.transform.position;
             float zoomTarget = motor.Dashing ? 1f : 0f;
             // Restore the base view on contact, even while hit stop freezes scaled time.
-            dashZoom = snap || motor.Circling || motor.Recoiling || cameraTuning.dashZoomSeconds <= 0f
+            dashZoom = snap || motor.Celebrating || motor.Recoiling || cameraTuning.dashZoomSeconds <= 0f
                 ? zoomTarget
                 : Mathf.MoveTowards(dashZoom, zoomTarget, Time.deltaTime / cameraTuning.dashZoomSeconds);
             float size = cameraTuning.orthographicSize * Mathf.SmoothStep(1f, cameraTuning.dashZoomMultiplier, dashZoom);
@@ -385,7 +393,7 @@ namespace BullFighting
             var cameraFocus = target + Vector3.ClampMagnitude(focusOffset, limit);
             var rotation = Quaternion.Euler(cameraTuning.pitch, 0f, 0f);
             if (snap || activeArena != standardArena || (!DummyActive && matador && matador.Health == 0)) framing = 0f;
-            else if (motor.Circling || motor.RageFull) framing = Mathf.MoveTowards(framing, 1f, Time.deltaTime * 8f);
+            else if (motor.Celebrating || motor.RageFull) framing = Mathf.MoveTowards(framing, 1f, Time.deltaTime * 8f);
             else framing = Mathf.MoveTowards(framing, 0f, Time.deltaTime * 2f);
             if (motor.RageFull && framing > 0f)
             {
@@ -638,10 +646,19 @@ namespace BullFighting
         {
             float jump = motor.JumpProgress;
             float liftOff = 4f * jump * (1f - jump);
-            bool landed = airborne && jump >= 1f;
+            float sway = 0f;
+            if (motor.Bucking)
+            {
+                float hops = motor.BuckProgress * 3f;
+                int hop = Mathf.Min(2, Mathf.FloorToInt(hops));
+                float phase = hops - hop;
+                liftOff = 4f * phase * (1f - phase);
+                sway = (hop == 1 ? 1f : -1f) * liftOff;
+            }
+            bool landed = airborne && liftOff <= 0f;
             airborne = liftOff > 0f;
-            bullVisual.localPosition = Vector3.up * (0.95f * liftOff);
-            bullVisual.localRotation = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 0f, 0f);
+            bullVisual.localPosition = new Vector3(0.55f * sway, 0.95f * liftOff, 0f);
+            bullVisual.localRotation = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 18f * sway, -15f * sway);
             float brace = motor.Braking ? Mathf.Clamp01(motor.Speed / 5f) : 0f;
             brakePose = Mathf.MoveTowards(brakePose, brace, Time.deltaTime * (brace > brakePose ? 14f : 4f));
             torso.localRotation = Quaternion.Euler(10f * brakePose, 0f, 0f);
@@ -1133,14 +1150,6 @@ namespace BullFighting
             var crowd = new GameObject("Temporary spectators").transform;
             crowd.SetParent(arena.root, false);
             spectatorFade = Resources.Load<Material>("SpectatorFade");
-            crowdColors ??= new[]
-            {
-                ivory,
-                Material("Crowd teal", new Color(0.16f, 0.48f, 0.47f)),
-                Material("Crowd ochre", new Color(0.88f, 0.56f, 0.19f)),
-                Material("Crowd blue", new Color(0.24f, 0.34f, 0.54f)),
-                Material("Crowd rose", new Color(0.69f, 0.32f, 0.31f))
-            };
             var random = new System.Random(42);
             float narrowRadius = Mathf.Min(radii.x, radii.y);
             int seats = Mathf.FloorToInt(2f * Mathf.PI * (narrowRadius + 0.75f) / 0.68f);

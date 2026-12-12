@@ -80,6 +80,7 @@ namespace BullFighting
         float hitAge => currentImpact == Impact.Hit ? impactAge : float.PositiveInfinity;
         float rageBeforeHit;
         BullRageVignette rageVignette;
+        BullDashFocus dashFocus;
         BullDefeat defeat;
         float? chargeStarted;
         float? previousTimeScale;
@@ -87,7 +88,8 @@ namespace BullFighting
         [SerializeField, Min(12f)] float arenaDepth = 64f / 3f;
         Vector3 focusOffset;
         Vector3 focusVelocity;
-        float dashZoom;
+        const float FocusZoomReduction = 0.10f;
+        float dashZoom, focusZoom = 1f;
 
         void Start()
         {
@@ -181,6 +183,7 @@ namespace BullFighting
             rageMuzzle = Resources.Load<Texture2D>("RageMuzzle");
             ragePuff = Resources.Load<Texture2D>("RagePuff");
             rageVignette = new BullRageVignette(motor.RageStage);
+            dashFocus = new BullDashFocus(arenaCamera, bullVisual);
             ResetRearHeading();
             FollowBull(true);
 
@@ -221,6 +224,7 @@ namespace BullFighting
             }
 
             CreateMatador();
+            dashFocus.AddOpponent(matadorModel.Root);
             if (duel)
             {
                 var gates = standardArena.gates = new ArenaGates(this, standardArena.root, radii.y, gateWidth, wall, ivory);
@@ -252,6 +256,7 @@ namespace BullFighting
                 var shadow = Shape("Ground shadow", PrimitiveType.Cylinder, dummy, Vector3.zero,
                     new Vector3(0.95f, 0.01f, 0.65f), Material("Shadow", new Color(0.32f, 0.19f, 0.09f)));
                 practiceDummy = dummy.gameObject.AddComponent<DummyMatador>();
+                dashFocus.AddOpponent(model);
                 practiceDummy.Initialize(activeHitTuning, model, shadow.transform, new Vector2(arenaWidth, arenaDepth) * 0.5f);
                 practiceDummy.Hit += OnMatadorHit;
                 dummyDefeatModel = new MatadorModel(this, transform, ivory, dark, red);
@@ -322,6 +327,7 @@ namespace BullFighting
 
         void PauseTime()
         {
+            if (motor) motor.CancelDashHold();
             previousTimeScale ??= Time.timeScale;
             Time.timeScale = 0f;
         }
@@ -351,6 +357,8 @@ namespace BullFighting
 
         void OnDisable()
         {
+            if (motor) motor.CancelDashHold();
+            dashFocus?.Reset();
             FinishEntrance();
             EndDefeat();
             ClearHit();
@@ -372,6 +380,8 @@ namespace BullFighting
 
         void FollowShoulder()
         {
+            arenaCamera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(
+                Mathf.Tan(32.5f * Mathf.Deg2Rad) * (1f - FocusZoomReduction * dashFocus.Strength));
             // Follow the interpolated body so head turns and braking don't shake the view.
             var bull = motor.transform;
             var position = bull.TransformPoint(1.05f, 1.85f, -3.2f);
@@ -398,7 +408,11 @@ namespace BullFighting
             dashZoom = snap || motor.Celebrating || motor.Recoiling || cameraTuning.dashZoomSeconds <= 0f
                 ? zoomTarget
                 : Mathf.MoveTowards(dashZoom, zoomTarget, Time.deltaTime / cameraTuning.dashZoomSeconds);
-            float size = cameraTuning.orthographicSize * Mathf.SmoothStep(1f, cameraTuning.dashZoomMultiplier, dashZoom);
+            // Carry the focus framing into the dash without zooming back out on release.
+            if (!motor.Dashing || snap || cameraTuning.dashZoomMultiplier >= 1f)
+                focusZoom = 1f - FocusZoomReduction * dashFocus.Strength;
+            float size = cameraTuning.orthographicSize *
+                Mathf.SmoothStep(focusZoom, cameraTuning.dashZoomMultiplier, dashZoom);
             if (matador && matador.CounterHit && hitAge < 0.5f)
                 size *= Mathf.SmoothStep(0.68f, 1f, hitAge / 0.5f);
             if (currentImpact == Impact.DashDodge && hit)
@@ -541,6 +555,7 @@ namespace BullFighting
             motor.head.localRotation = Quaternion.identity;
             ragePopups.Clear();
             rageVignette.Reset(motor.RageStage);
+            dashFocus.Reset();
             ResetRearHeading();
             tauntMark.gameObject.SetActive(false);
             SelectMatador(selectedMatador);
@@ -607,6 +622,7 @@ namespace BullFighting
             if (motor.RageFull && !motor.ShotgunRecoil && !chargeStarted.HasValue) BeginFinalCharge();
             if (motor.DefeatContact)
             {
+                dashFocus.Reset();
                 PauseTime();
                 // Keep the red warning readable even if the bodies already overlapped.
                 if (Time.unscaledTime - chargeStarted.Value < 0.2f) return;
@@ -629,6 +645,7 @@ namespace BullFighting
             }
             rageVignette.Tick(motor.RageStage, Time.deltaTime);
             TickHit();
+            dashFocus.Tick(motor.HoldingDash);
             if (runners.Count > 0 && Time.deltaTime > 0f)
             {
                 float opening = 0f;
@@ -923,7 +940,7 @@ namespace BullFighting
             if (motor == null) return;
             if (entrance != null) return;
             if (defeat != null) return;
-            rageVignette.Draw();
+            rageVignette.Draw(1f - dashFocus.Strength);
             if (motor.RageFull)
             {
                 float tint = Mathf.SmoothStep(0.22f, 0.54f, (Time.unscaledTime - chargeStarted.GetValueOrDefault()) / 0.5f);
@@ -956,8 +973,8 @@ namespace BullFighting
             string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard
                 ? (motor.ShoulderView ? "A/D or Left/Right" : "WASD / arrows") : "Cursor";
             string panelContents = DummyActive ? "tuning" : "matador / tuning";
-            GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{bullStatus}\nF1: {panelContents}   |   {steeringKeys}: steer   |   Space: dash   |   Shift: brake   |   R: reset");
+            GUI.Box(new Rect(18f, 14f, Mathf.Min(820f, Screen.width - 36f), 54f),
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{bullStatus}\nF1: {panelContents}   |   {steeringKeys}: steer   |   Space: hold to slow, release to dash   |   Shift: brake   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
@@ -990,7 +1007,7 @@ namespace BullFighting
             GUILayout.Label(motor.ShoulderView
                 ? "Keyboard: turn with A/D or Left/Right.\nMouse: move left/right of center to turn."
                 : "Keyboard: steer with WASD / arrows.\nMouse: move cursor to steer.");
-            GUILayout.Label($"Space: speed boost for {settings.dashSeconds:0.##} s.");
+            GUILayout.Label($"Hold Space: 70% speed. Release: dash for {settings.dashSeconds:0.##} s.");
             Slider("Launch speed (m/s)", ref settings.launchSpeed, 0f, 13f);
             Slider("Acceleration", ref settings.acceleration, 5f, 40f);
             Slider("Brake deceleration (m/s짼)", ref settings.brakeDeceleration, 10f, 80f);
@@ -1424,6 +1441,7 @@ namespace BullFighting
             dust?.Dispose();
             faceEffects?.Dispose();
             rageVignette?.Dispose();
+            dashFocus?.Dispose();
             if (headMesh) Destroy(headMesh);
             if (bullSlide) Destroy(bullSlide);
             if (motor)

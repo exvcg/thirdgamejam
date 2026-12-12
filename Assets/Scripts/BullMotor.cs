@@ -63,6 +63,8 @@ namespace BullFighting
         readonly float[] returnDistances = new float[49];
         int approachSteps, circleStep;
         const float DashCooldownSeconds = 1f;
+        float? timeScaleBeforeDashHold;
+        internal bool HoldingDash => timeScaleBeforeDashHold.HasValue;
         float nextDashTime;
         float dashRemaining;
         float dashDuration;
@@ -137,21 +139,43 @@ namespace BullFighting
             dashHitbox.radius = 0.75f;
         }
 
+        internal void CancelDashHold()
+        {
+            if (!timeScaleBeforeDashHold.HasValue) return;
+            Time.timeScale = timeScaleBeforeDashHold.Value;
+            timeScaleBeforeDashHold = null;
+        }
+
         void Update()
         {
-            if (RageFull || Celebrating) return;
+            if (RageFull || Celebrating)
+            {
+                CancelDashHold();
+                return;
+            }
             var keyboard = Keyboard.current;
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             if (!Provoked) AimDirection = Vector3.zero;
-            if (Braking)
+            if (Braking) dashRemaining = 0f;
+            if (Braking || Recoiling || !controlsEnabled || !focused)
             {
-                dashRemaining = 0f;
+                CancelDashHold();
                 return;
             }
-            if (Recoiling || !controlsEnabled || !focused) return;
+            var space = keyboard?.spaceKey;
+            if (!timeScaleBeforeDashHold.HasValue && !Dashing && Time.time >= nextDashTime &&
+                Time.timeScale > 0f && space != null && space.wasPressedThisFrame)
+            {
+                timeScaleBeforeDashHold = Time.timeScale;
+                Time.timeScale *= 0.7f;
+            }
+
+            // Let the player prepare outside counter range and check distance on release.
+            bool released = timeScaleBeforeDashHold.HasValue && space != null && space.wasReleasedThisFrame;
+            if (released || space == null || !space.isPressed) CancelDashHold();
             if (RushingCape && !CanCounter) return;
-            if (!Dashing && keyboard != null && keyboard.spaceKey.wasPressedThisFrame && Time.time >= nextDashTime)
+            if (released)
             {
                 nextDashTime = Time.time + DashCooldownSeconds;
                 // Lock distance before the dash adds rage or a hit reduces it.
@@ -601,6 +625,7 @@ namespace BullFighting
 
         public void ResetBull(Vector3? startPosition = null)
         {
+            CancelDashHold();
             ClearMatadorEffects();
             finalTarget = null;
             DefeatContact = GameOver = false;
@@ -620,6 +645,12 @@ namespace BullFighting
             body.angularVelocity = Vector3.zero;
         }
 
-        void OnApplicationFocus(bool hasFocus) { focused = hasFocus; }
+        void OnDisable() => CancelDashHold();
+
+        void OnApplicationFocus(bool hasFocus)
+        {
+            focused = hasFocus;
+            if (!focused) CancelDashHold();
+        }
     }
 }

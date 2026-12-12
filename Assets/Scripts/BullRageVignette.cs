@@ -52,15 +52,15 @@ namespace BullFighting
             phase = Mathf.Repeat(phase + dt * beatsPerSecond, 1f);
         }
 
-        public void Draw()
+        public void Draw(float visibility)
         {
-            if (Event.current.type != EventType.Repaint) return;
+            if (visibility <= 0f || Event.current.type != EventType.Repaint) return;
             float pulse = 0.5f - 0.5f * Mathf.Cos(phase * 2f * Mathf.PI);
             float intensity = Mathf.InverseLerp(1f, 3f, stage);
             float opacity = Mathf.Lerp(0.04f, 0.34f, intensity)
                           + Mathf.Lerp(0.07f, 0.32f, intensity) * pulse * pulse;
             var previous = GUI.color;
-            GUI.color = new Color(1f, 0.025f, 0.045f, opacity);
+            GUI.color = new Color(1f, 0.025f, 0.045f, opacity * visibility);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), mask);
             GUI.color = previous;
         }

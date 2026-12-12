@@ -15,6 +15,8 @@ namespace BullFighting
         sealed class Arena
         {
             public Transform root;
+            public ArenaGates gates;
+            public float depth;
             public BullTrack track;
             public readonly List<Spectator> spectators = new List<Spectator>();
         }
@@ -23,6 +25,7 @@ namespace BullFighting
         Material wall, ivory, red;
         readonly System.Random cheerRandom = new System.Random(73);
         bool crowdMoving;
+        readonly List<FleeingSpectator> runners = new();
         Material spectatorFade;
         Material[] crowdColors;
         [SerializeField] BullTuning tuning = null;
@@ -217,7 +220,7 @@ namespace BullFighting
             CreateMatador();
             if (duel)
             {
-                var gates = new ArenaGates(this, standardArena.root, radii.y, gateWidth, wall, ivory);
+                var gates = standardArena.gates = new ArenaGates(this, standardArena.root, radii.y, gateWidth, wall, ivory);
                 SelectMatador(MatadorEnemy.Variant.Basic);
                 if (playEntrance)
                 {
@@ -329,6 +332,10 @@ namespace BullFighting
 
         void ClearHit()
         {
+            foreach (var runner in runners)
+                if (runner) runner.Remove();
+            runners.Clear();
+            activeArena?.gates?.Swing(0f);
             if (crowdMoving)
             {
                 foreach (var spectator in activeArena.spectators) spectator.Rest();
@@ -617,6 +624,22 @@ namespace BullFighting
             }
             rageVignette.Tick(motor.RageStage, Time.deltaTime);
             TickHit();
+            if (runners.Count > 0 && Time.deltaTime > 0f)
+            {
+                float opening = 0f;
+                for (int i = runners.Count - 1; i >= 0; --i)
+                {
+                    var runner = runners[i];
+                    if (runner.Tick(Time.deltaTime))
+                        opening = Mathf.Max(opening, runner.GateOpening);
+                    else
+                    {
+                        runner.Remove();
+                        runners.RemoveAt(i);
+                    }
+                }
+                activeArena.gates?.Swing(95f * opening);
+            }
             if (crowdMoving && Time.deltaTime > 0f)
             {
                 crowdMoving = false;
@@ -987,8 +1010,22 @@ namespace BullFighting
         {
             if (!isActiveAndEnabled || entrance != null) return;
             Vector3 local = transform.InverseTransformPoint(point);
+            Spectator closest = null;
+            float nearest = float.PositiveInfinity;
             foreach (var spectator in activeArena.spectators)
-                crowdMoving |= spectator.TryLaunch(local, cheerRandom, crowdColors, spectatorFade);
+            {
+                float distance = spectator.SeatDistanceSquared(local);
+                if (distance >= nearest) continue;
+                nearest = distance;
+                closest = spectator;
+            }
+            foreach (var spectator in activeArena.spectators)
+            {
+                bool inward = spectator == closest;
+                if (inward)
+                    runners.Add(spectator.EnterArena(activeArena.depth, activeArena.gates != null, motor));
+                crowdMoving |= spectator.TryLaunch(local, cheerRandom, crowdColors, spectatorFade, inward);
+            }
         }
 
         sealed class Spectator
@@ -1014,18 +1051,30 @@ namespace BullFighting
                 seat = body.localPosition;
             }
 
-            public bool TryLaunch(Vector3 impact, System.Random random, Material[] colors, Material fade)
+            public float SeatDistanceSquared(Vector3 impact)
+            {
+                return replacement ? float.PositiveInfinity : Vector3.ProjectOnPlane(seat - impact, Vector3.up).sqrMagnitude;
+            }
+
+            public FleeingSpectator EnterArena(float depth, bool hasGate, BullMotor bull)
+            {
+                var runner = Shape("Fleeing spectator", PrimitiveType.Capsule, body.parent,
+                    body.localPosition, body.localScale, mesh.sharedMaterial, true);
+                return runner.AddComponent<FleeingSpectator>().Launch(depth, hasGate, bull);
+            }
+
+            public bool TryLaunch(Vector3 impact, System.Random random, Material[] colors, Material fade, bool inward)
             {
                 const float radius = 3.6f;
                 Vector3 away = seat - impact;
                 away.y = 0f;
-                if (replacement || away.sqrMagnitude > radius * radius) return false;
+                if (replacement || (!inward && away.sqrMagnitude > radius * radius)) return false;
 
                 jumps = 0;
                 elapsed = 0f;
                 start = body.localPosition;
                 startRotation = body.localRotation;
-                float force = 1f - away.magnitude / radius;
+                float force = Mathf.Clamp01(1f - away.magnitude / radius);
                 Vector3 outward = new Vector3(seat.x, 0f, seat.z).normalized;
                 flight = (outward + away.normalized).normalized * (2.5f + 3f * force);
                 spinAxis = Vector3.Cross(Vector3.up, flight).normalized;
@@ -1041,6 +1090,8 @@ namespace BullFighting
                 replacement = colors[(index + random.Next(1, colors.Length)) % colors.Length];
                 mesh.sharedMaterial = fade;
                 tint ??= new MaterialPropertyBlock();
+                // The runner carries this seat's colour until a replacement walks in.
+                mesh.enabled = !inward;
                 Fade(departingColor, 1f);
                 return true;
             }
@@ -1056,6 +1107,7 @@ namespace BullFighting
             {
                 if (elapsed < arrival)
                 {
+                    if (!mesh.enabled) return true;
                     float t = Mathf.Clamp01(elapsed / duration);
                     body.localPosition = start + flight * t + Vector3.up * (4f * height * t * (1f - t));
                     body.localRotation = Quaternion.AngleAxis(spin * t, spinAxis) * startRotation;
@@ -1064,6 +1116,7 @@ namespace BullFighting
                 }
 
                 // Reuse the invisible capsule as the new spectator.
+                mesh.enabled = true;
                 float progress = (elapsed - arrival) / 0.72f;
                 if (progress >= 1f)
                 {
@@ -1129,6 +1182,7 @@ namespace BullFighting
                 if (!body) return;
                 if (replacement)
                 {
+                    mesh.enabled = true;
                     mesh.SetPropertyBlock(null);
                     mesh.sharedMaterial = replacement;
                     replacement = null;
@@ -1142,6 +1196,7 @@ namespace BullFighting
         {
             var arena = new Arena { root = new GameObject(circular ? $"{2f * radii.x}m circular arena" : "Duel arena").transform };
             arena.root.SetParent(transform, false);
+            arena.depth = radii.y;
             var sand = new Material(Resources.Load<Material>("ArenaSand"));
             materials.Add(sand);
             // Scale each axis separately so the oval doesn't stretch the grains.

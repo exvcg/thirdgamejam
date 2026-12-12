@@ -13,8 +13,6 @@ MonoBehaviour:
   m_Name: BullHitTuning
   m_EditorClassIdentifier: 
   hitStopSeconds: 0.2
-  zoomAmount: 0.16
-  zoomSeconds: 0.3
   shakeAmplitude: 0.18
   shakeSeconds: 0.2
   shakeFrequency: 18
@@ -22,4 +20,5 @@ MonoBehaviour:
   flightSeconds: 1.8
   flightHeight: 4.5
   landingDistance: 4
+  knockoutHeight: 30
   circleRadius: 1.35

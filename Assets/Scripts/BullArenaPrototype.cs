@@ -7,6 +7,9 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         readonly List<Material> materials = new List<Material>();
+        readonly List<Spectator> spectators = new List<Spectator>();
+        readonly System.Random cheerRandom = new System.Random(73);
+        bool cheering;
         [SerializeField] BullTuning tuning = null;
         enum MatadorMode { AI, PracticeDummy }
         [SerializeField, Tooltip("Select before entering Play Mode.")] MatadorMode matadorMode = MatadorMode.AI;
@@ -18,6 +21,8 @@ namespace BullFighting
         BullHoofDust dust;
         readonly List<Transform> legs = new List<Transform>();
         float walkPhase;
+        Transform neck;
+        [SerializeField, Range(0f, 40f)] float maxNeckYaw = 22f;
         BullDashWind dashWind;
         Vector2 scroll;
         Camera arenaCamera;
@@ -30,6 +35,7 @@ namespace BullFighting
         float framing;
         bool hitPending;
         float hitAge = float.PositiveInfinity;
+        float rageBeforeHit;
         float? previousTimeScale;
         [SerializeField, Min(16f)] float arenaWidth = 32f;
         [SerializeField, Min(12f)] float arenaDepth = 64f / 3f;
@@ -66,6 +72,8 @@ namespace BullFighting
                 barrier.transform.rotation = Quaternion.LookRotation(q - p);
             }
 
+            CreateSpectators(ivory);
+
             // Ground markings give a sense of speed when the walls are off screen.
             foreach (float scale in new[] { 0.25f, 0.6f, 0.88f })
             {
@@ -89,7 +97,7 @@ namespace BullFighting
             bull.transform.position = new Vector3(-6f, 0.7f, 0f);
             var collider = bull.AddComponent<SphereCollider>();
             collider.radius = 0.85f;
-            bull.AddComponent<Rigidbody>();
+            var bullBody = bull.AddComponent<Rigidbody>();
             motor = bull.AddComponent<BullMotor>();
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
             motor.tuning = runtimeTuning;
@@ -97,10 +105,15 @@ namespace BullFighting
             dust = new BullHoofDust(motor);
             dashWind = new BullDashWind(bull.transform);
             Shape("Body", PrimitiveType.Sphere, bull.transform, Vector3.zero, new Vector3(1.35f, 1.15f, 2.1f), dark);
-            Shape("Head", PrimitiveType.Sphere, bull.transform, new Vector3(0f, 0.12f, 1f), new Vector3(1.1f, 0.9f, 0.95f), dark);
+            neck = new GameObject("Neck").transform;
+            neck.SetParent(bull.transform, false);
+            neck.localPosition = new Vector3(0f, 0.12f, 0.55f);
+            var head = Shape("Head", PrimitiveType.Sphere, neck, Vector3.forward * 0.45f, new Vector3(1.1f, 0.9f, 0.95f), dark);
+            // Keep the physics pivot at the neutral head position as the neck turns.
+            bullBody.centerOfMass = Vector3.ProjectOnPlane(neck.localPosition + head.transform.localPosition, Vector3.up);
             for (int side = -1; side <= 1; side += 2)
             {
-                var horn = Shape("Horn", PrimitiveType.Capsule, bull.transform, new Vector3(side * 0.66f, 0.4f, 1.18f), new Vector3(0.18f, 0.44f, 0.18f), ivory);
+                var horn = Shape("Horn", PrimitiveType.Capsule, neck, new Vector3(side * 0.66f, 0.28f, 0.63f), new Vector3(0.18f, 0.44f, 0.18f), ivory);
                 horn.transform.localRotation = Quaternion.Euler(35f, 0f, side * -32f);
                 for (int leg = -1; leg <= 1; leg += 2)
                 {
@@ -175,17 +188,20 @@ namespace BullFighting
 
         void OnMatadorHit()
         {
+            rageBeforeHit = motor.Rage;
             motor.OnDashHit();
             hitPending = isActiveAndEnabled;
         }
 
         void TickHit()
         {
-            if (hitPending && hitTuning)
+            if (hitPending)
             {
                 hitPending = false;
                 hitAge = 0f;
-                if (hitTuning.hitStopSeconds > 0f)
+                foreach (var spectator in spectators) spectator.Cheer(cheerRandom);
+                cheering = true;
+                if (hitTuning && hitTuning.hitStopSeconds > 0f)
                 {
                     PauseTime();
                 }
@@ -212,6 +228,11 @@ namespace BullFighting
 
         void ClearHit()
         {
+            if (cheering)
+            {
+                foreach (var spectator in spectators) spectator.Rest();
+                cheering = false;
+            }
             hitPending = false;
             hitAge = float.PositiveInfinity;
             ResumeTime();
@@ -227,12 +248,11 @@ namespace BullFighting
         {
             var target = motor.transform.position;
             float zoomTarget = motor.Dashing ? 1f : 0f;
-            dashZoom = snap || cameraTuning.dashZoomSeconds <= 0f
+            // Restore the base view on contact, even while hit stop freezes scaled time.
+            dashZoom = snap || motor.Circling || motor.Recoiling || cameraTuning.dashZoomSeconds <= 0f
                 ? zoomTarget
                 : Mathf.MoveTowards(dashZoom, zoomTarget, Time.deltaTime / cameraTuning.dashZoomSeconds);
             float size = cameraTuning.orthographicSize * Mathf.SmoothStep(1f, cameraTuning.dashZoomMultiplier, dashZoom);
-            if (hitTuning && hitAge < hitTuning.zoomSeconds)
-                size *= 1f - hitTuning.zoomAmount * Mathf.SmoothStep(1f, 0f, hitAge / hitTuning.zoomSeconds);
             float limit = size * Mathf.Min(1f, arenaCamera.aspect) * 0.5f;
             var ahead = Vector3.ClampMagnitude(LookAhead(), limit);
             if (snap || cameraTuning.smoothTime <= 0f)
@@ -246,18 +266,20 @@ namespace BullFighting
             }
             var cameraFocus = target + Vector3.ClampMagnitude(focusOffset, limit);
             var rotation = Quaternion.Euler(cameraTuning.pitch, 0f, 0f);
-            if (snap) framing = 0f;
+            if (snap || (matador && matador.Health == 0)) framing = 0f;
             else if (motor.Circling) framing = Mathf.MoveTowards(framing, 1f, Time.deltaTime * 8f);
             else framing = Mathf.MoveTowards(framing, 0f, Time.deltaTime * 2f);
             if (framing > 0f)
             {
                 var opponent = practiceDummy ? practiceDummy.transform.position + Vector3.up * 0.9f : matador.transform.position;
                 var halfGap = (opponent - target) * 0.5f;
-                cameraFocus = Vector3.Lerp(cameraFocus, target + halfGap, Mathf.SmoothStep(0f, 1f, framing));
-                var localGap = Quaternion.Inverse(rotation) * halfGap;
-                float padding = 2f + hitTuning.flightHeight * Mathf.Cos(cameraTuning.pitch * Mathf.Deg2Rad);
-                float fit = Mathf.Max((Mathf.Abs(localGap.x) + 2f) / arenaCamera.aspect, Mathf.Abs(localGap.y) + padding);
-                size = Mathf.Lerp(size, Mathf.Max(size, fit), framing);
+                // Pan toward the airborne matador without changing the restored zoom or losing the bull.
+                var offset = Quaternion.Inverse(rotation) * halfGap;
+                float maxX = Mathf.Max(0f, size * arenaCamera.aspect - 1.5f);
+                float maxY = Mathf.Max(0f, size - 1.5f);
+                offset.x = Mathf.Clamp(offset.x, -maxX, maxX);
+                offset.y = Mathf.Clamp(offset.y, -maxY, maxY);
+                cameraFocus = Vector3.Lerp(cameraFocus, target + rotation * offset, Mathf.SmoothStep(0f, 1f, framing));
             }
             arenaCamera.orthographicSize = size;
             if (hitTuning && hitAge < hitTuning.shakeSeconds)
@@ -285,6 +307,7 @@ namespace BullFighting
             ClearHit();
             if (practiceDummy) practiceDummy.ResetDummy();
             motor.ResetBull();
+            neck.localRotation = Quaternion.identity;
             if (matador) matador.ResetEnemy();
             dust.Clear();
             FollowBull(true);
@@ -299,7 +322,13 @@ namespace BullFighting
                 return;
             }
             TickHit();
+            if (cheering && Time.deltaTime > 0f)
+            {
+                cheering = false;
+                foreach (var spectator in spectators) cheering |= spectator.Tick(Time.deltaTime);
+            }
             FollowBull(false);
+            AnimateNeck();
             AnimateWalk();
             dust.Tick(Time.deltaTime);
             dashWind.Tick(motor.Dashing, Time.deltaTime);
@@ -307,6 +336,18 @@ namespace BullFighting
             var origin = motor.transform.position + Vector3.up * 0.8f;
             heading.SetPosition(0, origin);
             heading.SetPosition(1, origin + motor.AimDirection * 3f);
+        }
+
+        void AnimateNeck()
+        {
+            float yaw = 0f;
+            if (!motor.Dashing && !motor.Circling && motor.AimDirection != Vector3.zero)
+            {
+                float angle = Vector3.SignedAngle(motor.transform.forward, motor.AimDirection, Vector3.up);
+                yaw = Mathf.Clamp(angle, -maxNeckYaw, maxNeckYaw);
+            }
+            neck.localRotation = Quaternion.Slerp(neck.localRotation, Quaternion.Euler(0f, yaw, 0f),
+                1f - Mathf.Exp(-14f * Time.deltaTime));
         }
 
         void AnimateWalk()
@@ -350,11 +391,50 @@ namespace BullFighting
             Fill(new Rect(x - 44, y - 30, 88, height + 60), new Color(0.07f, 0.04f, 0.04f, 0.9f));
             GUI.Label(new Rect(x - 44, y - 27, 88, 24), "RAGE", rageLabel);
             Fill(new Rect(x - 12, y, 24, height), new Color(0.31f, 0.19f, 0.18f));
+            // Keep the live value visible while the lost portion drains during hit stop.
+            const float drainSeconds = 0.55f;
+            if (hitAge < drainSeconds && rageBeforeHit > motor.Rage)
+            {
+                float remaining = 1f - hitAge / drainSeconds;
+                float trail = Mathf.Lerp(fraction, Mathf.Clamp01(rageBeforeHit / capacity), remaining * remaining);
+                Fill(new Rect(x - 12, y + height * (1 - trail), 24, height * (trail - fraction)),
+                    new Color(1f, 0.87f, 0.58f));
+            }
             Fill(new Rect(x - 12, y + height * (1 - fraction), 24, height * fraction), accent);
             for (int i = 1; i < 10; i++)
                 Fill(new Rect(x - 12, y + height * i / 10, 24, 1), new Color(0, 0, 0, 0.48f));
             GUI.Label(new Rect(x - 44, y + height + 3, 88, 24),
                 $"{Mathf.FloorToInt(Mathf.Min(motor.Rage, capacity))} / {capacity:0.##}", rageLabel);
+        }
+
+        void DrawMatadorHealth()
+        {
+            if (!matador || !matador.isActiveAndEnabled || Event.current.type != EventType.Repaint) return;
+            const float blinkSeconds = 0.45f;
+            if (matador.Health == 0 && hitAge >= blinkSeconds) return;
+
+            var head = arenaCamera.WorldToScreenPoint(matador.HeadPosition);
+            if (head.z <= 0f) return;
+
+            const int border = 2, cellWidth = 16, cellHeight = 8;
+            int width = border + matador.MaxHealth * (cellWidth + border);
+            int height = cellHeight + 2 * border;
+            float x = Mathf.Round(head.x - width * 0.5f);
+            float y = Mathf.Round(Screen.height - head.y) - height - 10;
+            Fill(new Rect(x, y, width, height), Color.black);
+            for (int i = 0; i < matador.MaxHealth; i++)
+            {
+                float left = x + border + i * (cellWidth + border);
+                Color empty = new Color32(55, 55, 55, 255);
+                Color color = i < matador.Health ? new Color32(65, 230, 83, 255) : empty;
+                if (i == matador.Health && hitAge < blinkSeconds)
+                {
+                    float t = hitAge / blinkSeconds;
+                    float pulse = 0.5f + 0.5f * Mathf.Cos(t * 6f * Mathf.PI);
+                    color = Color.Lerp(empty, Color.white, pulse * (1f - t));
+                }
+                Fill(new Rect(left, y + border, cellWidth, cellHeight), color);
+            }
         }
 
         void OnGUI()
@@ -369,6 +449,7 @@ namespace BullFighting
                 GUI.Label(new Rect(0, Screen.height * 0.5f + 10, Screen.width, 28), "RAGE FULL   /   Press R to restart", rageLabel);
                 return;
             }
+            DrawMatadorHealth();
             DrawRage();
             string opponent = matador ? $"Matador HP {matador.Health}" : "Practice Dummy";
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
@@ -411,6 +492,99 @@ namespace BullFighting
         {
             GUILayout.Label($"{label}: {value:0.00}");
             value = GUILayout.HorizontalSlider(value, min, max);
+        }
+
+        sealed class Spectator
+        {
+            readonly Transform body;
+            readonly Vector3 seat;
+            float elapsed, duration, height, tilt;
+            int jumps;
+
+            public Spectator(Transform body)
+            {
+                this.body = body;
+                seat = body.localPosition;
+            }
+
+            public void Cheer(System.Random random)
+            {
+                // Finish an airborne jump before joining a new cheer.
+                if (jumps > 0 && elapsed >= 0f)
+                {
+                    jumps = random.Next(3, 5);
+                    return;
+                }
+                elapsed = -0.32f * (float)random.NextDouble();
+                height = 0.35f + 0.75f * (float)random.NextDouble();
+                duration = Mathf.Sqrt(8f * height / 26f);
+                tilt = random.Next(2) == 0 ? -10f : 10f;
+                jumps = random.Next(2, 5);
+            }
+
+            public bool Tick(float dt)
+            {
+                if (jumps == 0) return false;
+                elapsed += dt;
+                if (elapsed < 0f) return true;
+                while (elapsed >= duration)
+                {
+                    elapsed -= duration;
+                    if (--jumps == 0)
+                    {
+                        Rest();
+                        return false;
+                    }
+                    height *= 0.81f;
+                    duration *= 0.9f;
+                    tilt = -tilt;
+                }
+                float t = elapsed / duration;
+                float arc = 4f * t * (1f - t);
+                body.localPosition = seat + Vector3.up * (height * arc);
+                body.localRotation = Quaternion.Euler(0f, 0f, tilt * arc);
+                return true;
+            }
+
+            public void Rest()
+            {
+                jumps = 0;
+                if (!body) return;
+                body.localPosition = seat;
+                body.localRotation = Quaternion.identity;
+            }
+        }
+
+        void CreateSpectators(Material ivory)
+        {
+            var crowd = new GameObject("Temporary spectators").transform;
+            crowd.SetParent(transform, false);
+            var colors = new[]
+            {
+                ivory,
+                Material("Crowd teal", new Color(0.16f, 0.48f, 0.47f)),
+                Material("Crowd ochre", new Color(0.88f, 0.56f, 0.19f)),
+                Material("Crowd blue", new Color(0.24f, 0.34f, 0.54f)),
+                Material("Crowd rose", new Color(0.69f, 0.32f, 0.31f))
+            };
+            var random = new System.Random(42);
+            float narrowRadius = Mathf.Min(arenaWidth, arenaDepth) * 0.5f;
+            int seats = Mathf.FloorToInt(2f * Mathf.PI * (narrowRadius + 0.75f) / 0.68f);
+            for (int row = 0; row < 2; row++)
+            {
+                float offset = 0.75f + row * 0.75f;
+                for (int i = 0; i < seats; i++)
+                {
+                    float angle = (i + row * 0.5f) * 2f * Mathf.PI / seats;
+                    float halfHeight = 0.79f + 0.13f * (float)random.NextDouble() + row * 0.1f;
+                    // Rest both rows on the outer stand's top surface.
+                    var position = new Vector3(Mathf.Cos(angle) * (arenaWidth * 0.5f + offset),
+                        halfHeight - 0.3f, Mathf.Sin(angle) * (arenaDepth * 0.5f + offset));
+                    var body = Shape("Spectator", PrimitiveType.Capsule, crowd, position,
+                        new Vector3(0.56f, halfHeight, 0.56f), colors[random.Next(colors.Length)]);
+                    spectators.Add(new Spectator(body.transform));
+                }
+            }
         }
 
         Material Material(string label, Color color)

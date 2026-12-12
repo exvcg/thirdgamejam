@@ -17,11 +17,14 @@ namespace BullFighting
         Rigidbody body;
         CapsuleCollider hitbox;
         GameObject cape;
+        MatadorDashStreaks streaks;
         Vector2 arenaRadii;
         Vector3 spawn, from, to;
         float nextTaunt, nextHop, moveStarted;
         int hopsInPattern;
         public int Health { get; private set; }
+        public int MaxHealth { get; private set; }
+        public Vector3 HeadPosition => transform.position + Vector3.up * BodyHeight;
 
         public void Initialize(MatadorTuning tuning, BullMotor player, GameObject redCape, Vector2 radii, BullHitTuning hit)
         {
@@ -39,14 +42,18 @@ namespace BullFighting
             hitbox.radius = BodyRadius;
             hitbox.height = 2f * BodyHeight;
             spawn = body.position;
+            streaks = new MatadorDashStreaks(transform);
             ResetEnemy();
         }
 
         public void ResetEnemy()
         {
+            streaks.Stop();
             gameObject.SetActive(true);
-            Health = Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            MaxHealth = Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            Health = MaxHealth;
             body.position = spawn;
+            body.rotation = Quaternion.identity;
             cape.SetActive(false);
             nextTaunt = Time.fixedTime + settings.tauntInterval;
             StartHopping(spawn);
@@ -67,10 +74,16 @@ namespace BullFighting
             if (InMotion)
             {
                 body.MovePosition(flight.Position);
+                if (Health == 0)
+                    body.MoveRotation(Quaternion.AngleAxis(1080f * flight.Progress, flight.tumbleAxis));
                 if (flight.Progress >= 1f)
                 {
-                    StartHopping(flight.Position);
-                    if (Health == 0) gameObject.SetActive(false);
+                    if (Health == 0)
+                    {
+                        flight = null;
+                        gameObject.SetActive(false);
+                    }
+                    else StartHopping(flight.Position);
                 }
                 return;
             }
@@ -88,7 +101,8 @@ namespace BullFighting
             {
                 from = to;
                 float distance = settings.stepDistance;
-                if (hopsInPattern == 2) distance *= settings.largeStepMultiplier;
+                bool largeStep = hopsInPattern == 2;
+                if (largeStep) distance *= settings.largeStepMultiplier;
                 hopsInPattern = (hopsInPattern + 1) % 3;
                 float angle = Random.value * Mathf.PI * 2f;
                 var step = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance;
@@ -100,11 +114,14 @@ namespace BullFighting
                 if (x * x + z * z > 1f)
                     step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), distance);
                 to = from + step;
+                if (largeStep) streaks.Play(step, settings.hopInterval * 0.7f);
                 moveStarted = Time.fixedTime;
                 nextHop = moveStarted + settings.hopInterval;
             }
             MoveInArc(settings.hopInterval * 0.7f, settings.hopHeight);
         }
+
+        void LateUpdate() => streaks?.Tick(Time.deltaTime);
 
         float MoveInArc(float duration, float height)
         {
@@ -124,11 +141,13 @@ namespace BullFighting
             // A forced taunt charge still releases control on contact, but deals no damage.
             bull.EndTaunt();
             if (!bull.DashStep) return;
+            streaks.Stop();
             Health--;
             cape.SetActive(false);
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * BodyHeight;
-            flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii, BodyRadius);
+            flight = new MatadorFlight(hitSettings, body.position, center, bull.DashDirection, arenaRadii,
+                BodyRadius, knockout: Health == 0);
             bull.BeginCircle(flight);
             Hit?.Invoke();
         }

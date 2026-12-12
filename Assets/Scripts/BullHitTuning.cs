@@ -7,11 +7,6 @@ namespace BullFighting
     {
         [Range(0f, 0.5f)] public float hitStopSeconds = 0.08f;
 
-        [Header("Camera zoom")]
-        [Tooltip("Fraction of the current orthographic size to remove on impact.")]
-        [Range(0f, 0.5f)] public float zoomAmount = 0.16f;
-        [Range(0f, 1f)] public float zoomSeconds = 0.3f;
-
         [Header("Camera shake")]
         [Tooltip("Maximum camera displacement in world units.")]
         [Range(0f, 1f)] public float shakeAmplitude = 0.18f;
@@ -25,6 +20,8 @@ namespace BullFighting
         [Min(0.1f)] public float flightSeconds = 3.4f;
         [Min(0f)] public float flightHeight = 4.5f;
         [Min(1f)] public float landingDistance = 4f;
+        [Tooltip("Vertical distance on a finishing hit. The matador exits without landing.")]
+        [Min(1f)] public float knockoutHeight = 30f;
 
         [Header("Bull walk")]
         [Range(0.8f, 3f)] public float circleRadius = 1.35f;

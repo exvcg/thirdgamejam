@@ -8,7 +8,8 @@ namespace BullFighting
         [Tooltip("Half the visible height. Smaller values zoom in.")]
         [Range(3f, 20f)] public float orthographicSize = 5f;
         [Header("Dash zoom")]
-        [Range(1f, 1.5f)] public float dashZoomMultiplier = 1.12f;
+        [Tooltip("Fraction of the normal view height during a dash. 1 disables zoom.")]
+        [Range(0.5f, 1f)] public float dashZoomMultiplier = 0.88f;
         [Range(0f, 1f)] public float dashZoomSeconds = 0.25f;
         [Header("Follow")]
         [Range(35f, 90f)] public float pitch = 62f;

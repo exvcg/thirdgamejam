@@ -403,7 +403,7 @@ namespace BullFighting
             }
             var hit = activeHitTuning;
             var target = motor.transform.position;
-            float zoomTarget = motor.Dashing ? 1f : 0f;
+            float zoomTarget = motor.RushingCape ? BullMotor.CapeRushScale : motor.Dashing ? 1f : 0f;
             // Restore the base view on contact, even while hit stop freezes scaled time.
             dashZoom = snap || motor.Celebrating || motor.Recoiling || cameraTuning.dashZoomSeconds <= 0f
                 ? zoomTarget
@@ -411,16 +411,15 @@ namespace BullFighting
             // Carry the focus framing into the dash without zooming back out on release.
             if (!motor.Dashing || snap || cameraTuning.dashZoomMultiplier >= 1f)
                 focusZoom = 1f - FocusZoomReduction * dashFocus.Strength;
-            float size = cameraTuning.orthographicSize *
-                Mathf.SmoothStep(focusZoom, cameraTuning.dashZoomMultiplier, dashZoom);
-            if (matador && matador.CounterHit && hitAge < 0.5f)
-                size *= Mathf.SmoothStep(0.68f, 1f, hitAge / 0.5f);
+            float zoom = Mathf.SmoothStep(0f, 1f, dashZoom);
             if (currentImpact == Impact.DashDodge && hit)
             {
-                // Hold the extra zoom through hit stop, then blend back to the ongoing dash.
                 float release = (impactAge - hit.hitStopSeconds) / Mathf.Max(0.01f, cameraTuning.dashZoomSeconds);
-                size *= Mathf.SmoothStep(cameraTuning.dashZoomMultiplier, 1f, release);
+                zoom = Mathf.Max(zoom, Mathf.SmoothStep(BullMotor.CapeRushScale, 0f, release));
             }
+            float size = cameraTuning.orthographicSize * Mathf.Lerp(focusZoom, cameraTuning.dashZoomMultiplier, zoom);
+            if (matador && matador.CounterHit && hitAge < 0.5f)
+                size *= Mathf.SmoothStep(0.68f, 1f, hitAge / 0.5f);
             float limit = size * Mathf.Min(1f, arenaCamera.aspect) * 0.5f;
             var ahead = Vector3.ClampMagnitude(LookAhead(), limit);
             if (snap || cameraTuning.smoothTime <= 0f)
@@ -679,7 +678,8 @@ namespace BullFighting
             else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
             bool charging = !motor.Recoiling && (motor.Dashing || motor.DashStep ||
                 ((motor.RushingCape || motor.RageFull) && motor.Speed > 1f));
-            faceEffects.Tick(redEyes, charging, Time.deltaTime);
+            float windStrength = motor.RushingCape ? BullMotor.CapeRushScale : 1f;
+            faceEffects.Tick(redEyes, charging ? windStrength : 0f, Time.deltaTime);
             FollowBull(false);
             tauntMark.Follow(motor.Provoked, motor.head, arenaCamera.transform);
             heading.enabled = !motor.ShoulderView && !motor.RageFull && motor.AimDirection.sqrMagnitude > 0f;

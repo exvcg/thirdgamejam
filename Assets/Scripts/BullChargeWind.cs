@@ -30,10 +30,10 @@ namespace BullFighting
             }
         }
 
-        public void Tick(bool charging, float dt)
+        public void Tick(float targetStrength, float dt)
         {
-            if (!charging && strength == 0f) return;
-            strength = Mathf.MoveTowards(strength, charging ? 1f : 0f, dt * (charging ? 24f : 12f));
+            if (targetStrength == 0f && strength == 0f) return;
+            strength = Mathf.MoveTowards(strength, targetStrength, dt * (targetStrength > 0f ? 24f : 12f));
             if (strength == 0f)
             {
                 Clear();

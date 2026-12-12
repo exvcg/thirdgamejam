@@ -104,10 +104,13 @@ namespace BullFighting
 
         public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
         public bool Provoked => tauntTarget != null;
+        internal const float CapeRushScale = 0.5f;
+        internal float CapeRushSpeed { get; private set; }
         Vector3 capeDirection;
         Vector3 capeOwner;
         internal bool RushingCape => capeDirection != Vector3.zero;
-        internal bool CanCounter => RushingCape &&
+        bool counterAllowed;
+        internal bool CanCounter => RushingCape && counterAllowed &&
             Vector3.ProjectOnPlane(capeOwner - Position, Vector3.up).sqrMagnitude <= 1f;
         internal bool AtDashSpeed => Speed >= NextDashDistance / Mathf.Max(Time.fixedDeltaTime, tuning.dashSeconds);
         public Vector3 AimDirection { get; private set; }
@@ -267,12 +270,12 @@ namespace BullFighting
                 commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
                 return;
             }
-            if (RushingCape)
+            if (RushingCape && !Recoiling)
             {
                 AimDirection = capeDirection;
                 body.angularVelocity = Vector3.zero;
                 body.MoveRotation(Quaternion.LookRotation(capeDirection));
-                commandedVelocity = body.linearVelocity = capeDirection * Mathf.Max(32f, MaxSpeed);
+                commandedVelocity = body.linearVelocity = capeDirection * CapeRushSpeed;
                 return;
             }
             if (Provoked)
@@ -560,9 +563,13 @@ namespace BullFighting
 
         public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
-        internal void RushCape(Vector3 owner, Vector3 target, Vector3 direction)
+        internal void RushCape(Vector3 owner, Vector3 target, Vector3 direction, bool allowCounter)
         {
             BeginTaunt(target);
+            float step = Time.fixedDeltaTime;
+            float duration = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / step)) * step;
+            CapeRushSpeed = CapeRushScale * NextDashDistance / duration;
+            counterAllowed = allowCounter;
             capeOwner = owner;
             capeDirection = direction;
             dashRemaining = recoilRemaining = 0f;
@@ -571,11 +578,10 @@ namespace BullFighting
 
         internal bool PassedCape => RushingCape && Vector3.Dot(Position - tauntTarget.Value, capeDirection) >= 0.4f;
 
-        public void EndTaunt(int rageGain = 0)
+        public void EndTaunt()
         {
             if (!Provoked) return;
             capeDirection = Vector3.zero;
-            AddRage(rageGain);
             tauntTarget = null;
             AimDirection = Vector3.zero;
         }

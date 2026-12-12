@@ -56,9 +56,9 @@ namespace BullFighting
             breath.Play();
         }
 
-        public void Tick(bool redEyes, bool charging, float dt)
+        public void Tick(bool redEyes, float windStrength, float dt)
         {
-            wind.Tick(charging, dt);
+            wind.Tick(windStrength, dt);
             if (redEyes != angry)
             {
                 angry = redEyes;

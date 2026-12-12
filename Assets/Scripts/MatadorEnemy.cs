@@ -18,7 +18,8 @@ namespace BullFighting
         bool flipping;
         Quaternion flipFacing;
         Vector3 flipAxis;
-        float tauntEnds;
+        const double MaxCapeRushSeconds = 0.25;
+        double tauntEnds;
         MatadorFlight flight;
         BullHitTuning hitSettings;
         const float BodyHeight = 0.9f;
@@ -211,7 +212,7 @@ namespace BullFighting
                 nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
                 return;
             }
-            if (IsCounter && (offeringCape || bull.RushingCape))
+            if (offeringCape || bull.RushingCape)
             {
                 TickCape();
                 return;
@@ -219,16 +220,6 @@ namespace BullFighting
             if (clearingCape && Vector3.ProjectOnPlane(bull.Position - body.position, Vector3.up).sqrMagnitude > 4f)
                 clearingCape = false;
             if (!AimingShotgun && !clearingCape && !bull.Dashing && (!IsCounter || !bull.AtDashSpeed) && TrySideFlip()) return;
-            if (bull.Provoked)
-            {
-                if (Time.fixedTime >= tauntEnds)
-                {
-                    EndTaunt();
-                    StartHopping(body.position);
-                }
-                else FaceBull();
-                return;
-            }
             if (aimingDart)
             {
                 if (Time.fixedTime >= fireAt)
@@ -277,19 +268,14 @@ namespace BullFighting
                 streaks.Stop();
                 var mark = body.position;
                 mark.y = spawn.y;
-                body.MovePosition(mark);
-                FaceBull();
+                body.position = mark;
+                FaceBull(mark);
                 model.Cape.SetActive(true);
                 model.Pose(0f, 1f);
                 tauntEnds = Time.fixedTime + settings.tauntDuration;
                 nextTaunt = Time.fixedTime + settings.tauntInterval;
-                if (IsCounter)
-                {
-                    offeringCape = true;
-                    body.position = mark;
-                    TickCape();
-                }
-                else bull.BeginTaunt(mark);
+                offeringCape = true;
+                TickCape();
                 return;
             }
             Hop();
@@ -309,7 +295,12 @@ namespace BullFighting
         {
             if (bull.RushingCape)
             {
-                if (bull.Dashing && bull.CanCounter)
+                if (bull.Recoiling)
+                {
+                    EndTaunt();
+                    StartHopping(body.position, true);
+                }
+                else if (bull.Dashing && bull.CanCounter)
                 {
                     CounterHit = true;
                     EndTaunt();
@@ -318,9 +309,14 @@ namespace BullFighting
                 else if (bull.PassedCape)
                 {
                     clearingCape = true;
-                    EndTaunt(settings.ragePerTaunt);
+                    EndTaunt();
                     StartHopping(body.position, true);
                     DashDodged?.Invoke();
+                }
+                else if (Time.fixedTimeAsDouble + 0.000001 >= tauntEnds)
+                {
+                    EndTaunt();
+                    StartHopping(body.position, true);
                 }
                 return;
             }
@@ -333,14 +329,17 @@ namespace BullFighting
                 return;
             }
             FaceBull(body.position);
-            if (gap.sqrMagnitude > 15f * 15f) return;
+            if (IsCounter && gap.sqrMagnitude > 15f * 15f) return;
 
             // Lock the line once so steering cannot turn back after crossing the cloth.
             Vector3 target = model.CapePassPoint;
             Vector3 direction = Vector3.ProjectOnPlane(target - bull.Position, Vector3.up).normalized;
             if (direction == Vector3.zero) direction = bull.Forward;
             offeringCape = false;
-            bull.RushCape(body.position, target, direction);
+            bull.RushCape(body.position, target, direction, IsCounter);
+            // Release on the last physics tick within the rush limit.
+            double steps = System.Math.Floor(MaxCapeRushSeconds / Time.fixedDeltaTime + 0.000001);
+            tauntEnds = Time.fixedTimeAsDouble + steps * Time.fixedDeltaTime;
         }
 
         void StopAiming()
@@ -447,12 +446,12 @@ namespace BullFighting
             if (away.sqrMagnitude > 0.001f) body.MoveRotation(Quaternion.LookRotation(away));
         }
 
-        void EndTaunt(int rageGain = 0)
+        void EndTaunt()
         {
             offeringCape = false;
             model.Cape.SetActive(false);
             model.Pose(0f, 0f);
-            bull.EndTaunt(rageGain);
+            bull.EndTaunt();
             patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
         }
 

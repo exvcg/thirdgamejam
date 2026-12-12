@@ -12,6 +12,7 @@ namespace BullFighting
         public event System.Action<Vector3> WallHit;
         internal event System.Action<Collider> TriggerEntered;
         public event System.Action<int> RageChanged;
+        public event System.Action<float> RageReduced;
         public ControlMode mode = ControlMode.Keyboard;
         public bool controlsEnabled = true;
         public BullTuning tuning;
@@ -22,6 +23,9 @@ namespace BullFighting
         internal bool ProjectileRecoil => projectileRecoil && Recoiling;
         bool projectileRecoil, hoopHit;
         internal float HoopFlip => hoopHit && Recoiling ? 1f - recoilRemaining / recoilDuration : 0f;
+        // The torso and head share this Rigidbody, but only the horn trigger scores a dash.
+        internal bool IsDashContact(Collider other) => DashStep && other == dashHitbox;
+
         internal bool DashTouches(Vector3 point, float radius) =>
             DashStep && (dashHitbox.ClosestPoint(point) - point).sqrMagnitude <= radius * radius;
         int recoilStep;
@@ -83,8 +87,6 @@ namespace BullFighting
         float dashSpeedFloor;
         Vector3 dashDirection;
         Vector3? tauntTarget;
-        float confusedUntil;
-        internal bool Confused => Time.fixedTime < confusedUntil;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -106,9 +108,10 @@ namespace BullFighting
         void AddRage(float amount)
         {
             // Match the whole points shown on the gauge, including partial gains at the cap.
-            int before = Mathf.FloorToInt(Rage);
+            float before = Rage;
             rage = System.Math.Clamp(rage + amount, 0d, tuning.maxRage);
-            int delta = Mathf.FloorToInt(Rage) - before;
+            if (Rage < before) RageReduced?.Invoke(before);
+            int delta = Mathf.FloorToInt(Rage) - Mathf.FloorToInt(before);
             if (delta != 0) RageChanged?.Invoke(delta);
         }
 
@@ -146,7 +149,7 @@ namespace BullFighting
         internal bool RushingCape => capeDirection != Vector3.zero;
         internal bool HornsHeld { get; private set; }
         internal bool TurnPrimed => turnLead >= 0.1f;
-        float turnLead, throwRemaining, throwSpeed, throwTurnRate;
+        float turnLead, throwRemaining, throwSpeed, throwTurnRate, throwYaw;
         Vector3 throwHeading;
         public Vector3 AimDirection { get; private set; }
         public Vector3 HeadDirection => AimDirection != Vector3.zero ? AimDirection : transform.forward;
@@ -210,7 +213,9 @@ namespace BullFighting
             {
                 AimDirection = Vector3.zero;
                 if (controlsEnabled && focused) ReadSteering(keyboard);
-                return;
+                if (HornsHeld || keyboard == null || !keyboard.spaceKey.wasPressedThisFrame) return;
+                // A fresh dash lets the player break out of the turn for a back hit.
+                throwRemaining = 0f;
             }
             brakeHeld = controlsEnabled && focused && keyboard != null &&
                 (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
@@ -274,17 +279,16 @@ namespace BullFighting
             }
             else if (keyboard != null)
             {
-                float inputSign = Confused ? -1f : 1f;
                 float x = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0)
                     - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
                 if (ShoulderView)
                 {
-                    SteerRelative(x * inputSign);
+                    SteerRelative(x);
                     return;
                 }
                 float z = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0)
                     - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
-                AimDirection = new Vector3(x, 0f, z).normalized * inputSign;
+                AimDirection = new Vector3(x, 0f, z).normalized;
             }
         }
 
@@ -319,8 +323,11 @@ namespace BullFighting
                 body.angularVelocity = Vector3.zero;
                 body.MoveRotation(Quaternion.LookRotation(throwHeading));
                 commandedVelocity = body.linearVelocity = throwHeading * throwSpeed;
-                if (TurnPrimed)
-                    throwHeading = Quaternion.AngleAxis(throwTurnRate * Mathf.Rad2Deg * dt, Vector3.up) * throwHeading;
+                // Steering stays live throughout the shove. Letting go unwinds the turn.
+                float error = Vector3.SignedAngle(throwHeading, AimDirection, Vector3.up);
+                float desiredYaw = Mathf.Clamp(error / 30f, -1f, 1f) * throwTurnRate;
+                throwYaw = Mathf.MoveTowards(throwYaw, desiredYaw, throwTurnRate * dt / 0.14f);
+                throwHeading = Quaternion.AngleAxis(throwYaw * Mathf.Rad2Deg * dt, Vector3.up) * throwHeading;
                 throwRemaining = Mathf.Max(0f, throwRemaining - dt);
                 return;
             }
@@ -388,8 +395,8 @@ namespace BullFighting
                     commandedVelocity = StepDrive(forward, dt);
                     if (DashStep)
                     {
-                        // Boost the normal drive vector without snapping the body to the aim.
-                        dashDirection = commandedVelocity.sqrMagnitude > 0.0001f
+                        // Without steering, dash straight ahead even if wall recoil is still carrying us backward.
+                        dashDirection = AimDirection != Vector3.zero && commandedVelocity.sqrMagnitude > 0.0001f
                             ? commandedVelocity.normalized : forward;
                         commandedVelocity = dashDirection * Mathf.Max(StepDash(dt), dashSpeedFloor);
                     }
@@ -406,12 +413,15 @@ namespace BullFighting
         {
             float dt = Time.fixedDeltaTime;
             float duration = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / dt)) * dt;
-            throwSpeed = RushingCape ? CapeRushSpeed : Mathf.Max(1.1f * NextDashDistance / duration, Speed);
+            throwSpeed = Mathf.Max(1.1f * NextDashDistance / duration, Speed);
             turnLead = body.angularVelocity.y > 0.4f ? 0.2f : 0f;
+            // Capture the incoming path before the grip squares the bull up to the giant.
+            var incoming = DashDirection;
+            if (incoming.sqrMagnitude < 0.001f) incoming = Forward;
+            throwHeading = Quaternion.AngleAxis(50f, Vector3.up) * incoming.normalized;
             EndTaunt();
             StopForCelebration();
             HornsHeld = true;
-            throwHeading = Vector3.Cross(Vector3.up, outward);
             center.y = Position.y;
             lastPosition = body.position = center + outward * reach;
             body.rotation = Quaternion.LookRotation(-outward);
@@ -420,13 +430,10 @@ namespace BullFighting
         internal void ReleaseHorns()
         {
             HornsHeld = false;
-            // A prepared turn carries through the first quarter arc. Otherwise
-            // keep the tangent until a real wall collision takes over.
-            // Keep the turn inside the chalk even with the high-rage dash speed.
-            float radius = Mathf.Max(1f, Mathf.Min(Track.MarkingRadii.x, Track.MarkingRadii.y) * 0.7f);
-            throwTurnRate = Mathf.Max(tuning.maxAngularSpeed, throwSpeed / radius);
-            throwRemaining = TurnPrimed ? Mathf.PI * 0.5f / throwTurnRate
-                : Track.Length / Mathf.Max(1f, throwSpeed);
+            float radius = Mathf.Max(1f, Mathf.Min(Track.MarkingRadii.x, Track.MarkingRadii.y) * 0.68f);
+            throwTurnRate = throwSpeed / radius;
+            throwYaw = TurnPrimed ? throwTurnRate : 0f;
+            throwRemaining = 2f * Mathf.PI / throwTurnRate;
         }
 
         internal void BeginFinalCharge(Collider target)
@@ -520,9 +527,6 @@ namespace BullFighting
             takeoff.y = Track.Center.y;
             takeoffRotation = body.rotation;
             entryDistance = Track.NearestDistance(takeoff + dashDirection * 1.5f) - 5f;
-            // Leave enough of a straight run after the full lap for a visible dodge.
-            if (TauntLap && Vector3.ProjectOnPlane(Track.Sample(entryDistance) - tauntTarget.Value, Vector3.up).sqrMagnitude < 36f)
-                entryDistance -= Track.Length * 0.25f;
             entryPoint = Track.Sample(entryDistance);
             Vector3 tangent = Track.ClockwiseTangent(entryDistance);
             landingRotation = Quaternion.LookRotation(tangent);
@@ -533,10 +537,11 @@ namespace BullFighting
 
             if (TauntLap)
             {
-                int steps = Mathf.Max(1, Mathf.RoundToInt(Track.Length / (trackSpeed * dt)));
+                float arc = Track.TauntArcLength(entryDistance, tauntTarget.Value);
+                int steps = arc > 0f ? Mathf.Max(1, Mathf.RoundToInt(arc / (trackSpeed * dt))) : 0;
                 lapSteps = approachSteps + steps;
                 arcSeconds = steps * dt;
-                trackSpeed = Track.Length / arcSeconds;
+                if (steps > 0) trackSpeed = arc / arcSeconds;
                 turnSeconds = dt;
                 return;
             }
@@ -573,7 +578,7 @@ namespace BullFighting
                     + landingControl * (3f * u * t * t) + entryPoint * (t * t * t);
                 body.MoveRotation(Quaternion.Slerp(takeoffRotation, landingRotation, Mathf.SmoothStep(0f, 1f, t)));
             }
-            else if (elapsed <= arcSeconds)
+            else if (TauntLap || elapsed <= arcSeconds)
             {
                 float distance = entryDistance - trackSpeed * elapsed;
                 goal = Track.Sample(distance);
@@ -666,7 +671,6 @@ namespace BullFighting
         void TryStartRecoil(Collision collision)
         {
             if (collision.rigidbody != null || collision.contactCount == 0) return;
-            ClearConfusion();
             if (Celebrating) return;
             if (ProjectileRecoil)
             {
@@ -698,20 +702,6 @@ namespace BullFighting
 
         public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
-        internal void RushCape(Vector3 target, Vector3 direction)
-        {
-            BeginTaunt(target);
-            float step = Time.fixedDeltaTime;
-            float duration = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / step)) * step;
-            CapeRushSpeed = CapeRushScale * NextDashDistance / duration;
-            capeDirection = direction;
-            CancelDash();
-            recoilRemaining = 0f;
-            launchPending = false;
-        }
-
-        internal bool PassedCape => RushingCape && Vector3.Dot(Position - tauntTarget.Value, capeDirection) >= 0.4f;
-
         public void EndTaunt()
         {
             if (!Provoked) return;
@@ -727,7 +717,6 @@ namespace BullFighting
             throwRemaining = turnLead = 0f;
             EndTaunt();
             SetZoneLock(false);
-            ClearConfusion();
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -774,10 +763,6 @@ namespace BullFighting
         }
 
         internal void ApplyShurikenHit(int rageGain) => AddRage(rageGain);
-
-        internal void ApplyConfusion(float seconds) => confusedUntil = Time.fixedTime + seconds;
-
-        internal void ClearConfusion() => confusedUntil = 0f;
 
         public void ResetBull(Vector3? startPosition = null, bool keepRage = false)
         {

@@ -12,7 +12,7 @@ namespace BullFighting
 
         [Header("Taunt")]
         [Min(0.1f)] public float tauntInterval = 10f;
-        [Min(0.1f)] public float tauntDuration = 2f;
+        [Min(1.6f)] public float tauntDuration = 3f;
         [Min(0.1f)] public float basicTauntRadius = 8f;
 
         [Header("Giant matador")]
@@ -39,16 +39,7 @@ namespace BullFighting
         [Range(1f, 179f)] public float shotgunAngle = 40f;
         [Min(0)] public int ragePerShotgunHit = 30;
 
-        [Header("Confuse matador")]
-        [Min(0.1f)] public float dartInterval = 1f;
-        [Min(1f)] public float dartMinimumDistance = 6f;
-        [Min(0.1f)] public float dartWindup = 0.45f;
-        [Min(1f)] public float dartSpeed = 27f;
-        [UnityEngine.Serialization.FormerlySerializedAs("harpoonTurnLockSeconds")]
-        [UnityEngine.Serialization.FormerlySerializedAs("dartTurnLockSeconds")]
-        [Min(0f)] public float confusionSeconds = 5f;
-
-        [Header("Joker matador")]
+        [Header("Witch matador")]
         [Min(0.1f)] public float zoneInterval = 7f;
         [Min(0.1f)] public float zoneFlightSeconds = 0.6f;
         [Min(0.5f)] public float zoneRadius = 4f;

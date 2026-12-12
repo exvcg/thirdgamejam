@@ -160,7 +160,7 @@ namespace BullFighting
 
         void TryHit(Collider other)
         {
-            if (!target.enabled || !bull.DashStep || bull.RageFull || other.gameObject != bull.gameObject) return;
+            if (!target.enabled || bull.RageFull || !bull.IsDashContact(other)) return;
             KnockAway(bull.DashDirection);
         }
 

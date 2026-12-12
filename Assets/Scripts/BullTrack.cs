@@ -51,6 +51,30 @@ namespace BullFighting
         public Vector3 ClockwiseTangent(float distance) =>
             (Sample(distance - 0.1f) - Sample(distance + 0.1f)).normalized;
 
+        public float TauntArcLength(float start, Vector3 target)
+        {
+            // Skip a crossing only if the bull would already overlap the target.
+            const float clearance = 2.1f;
+            var axis = Vector3.ProjectOnPlane(target - Center, Vector3.up);
+            if (axis.sqrMagnitude < 0.0001f) return 0f;
+            var normal = Vector3.Cross(Vector3.up, axis.normalized);
+            float best = Length;
+            for (int i = 0; i < points.Length; i++)
+            {
+                float a = Vector3.Dot(points[i] - Center, normal);
+                float b = Vector3.Dot(Next(i) - Center, normal);
+                if ((a > 0f) == (b > 0f)) continue;
+                float t = a / (a - b);
+                var crossing = Vector3.Lerp(points[i], Next(i), t);
+                if ((crossing - Center - axis).sqrMagnitude < clearance * clearance) continue;
+                float exit = Mathf.Lerp(distances[i], distances[i + 1], t);
+                float arc = Mathf.Repeat(start - exit, Length);
+                if (Length - arc < 0.001f) return 0f;
+                best = Mathf.Min(best, arc);
+            }
+            return best < Length ? best : 0f;
+        }
+
         public float ClockwiseArcLength(float start, float degrees)
         {
             // Intersect the requested exit ray with the oval, not a fraction of its perimeter.

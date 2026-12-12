@@ -6,7 +6,8 @@ namespace BullFighting
     [RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider))]
     public sealed partial class MatadorEnemy : MonoBehaviour
     {
-        public enum Variant { Basic, Shotgun, Ninja, Large, Confuse, Troupe, Joker, Giant }
+        // These IDs are serialized in MatadorDefinition assets. Leave retired ID 4 unused.
+        public enum Variant { Basic = 0, Shotgun = 1, Ninja = 2, Large = 3, Troupe = 5, Witch = 6, Giant = 7 }
         MatadorZone zone;
         MatadorTroupe troupe;
         bool IsTroupe => Kind == Variant.Troupe;
@@ -16,8 +17,7 @@ namespace BullFighting
         {
             troupe = new MatadorTroupe(arena, focus, color, model, bull, hitSettings, arenaRadii);
         }
-        float BodyScale => IsGiant ? settings.giantScale : Kind == Variant.Large ? 1.2f : 1f;
-        bool clearingCape;
+        float BodyScale => IsGiant ? settings.giantScale : Kind == Variant.Large ? 1.2f : Kind == Variant.Shotgun ? 1.3f : 1f;
         internal GameObject TauntZone { get; set; }
         bool dodgedRush;
         public event System.Action Hit;
@@ -27,7 +27,6 @@ namespace BullFighting
         public bool InMotion => flight != null || flipping || substituting;
         bool flipping;
         Vector3 flipAxis;
-        const double MaxCapeRushSeconds = 0.25;
         double tauntEnds;
         MatadorFlight flight;
         BullHitTuning hitSettings;
@@ -54,9 +53,6 @@ namespace BullFighting
         CapsuleCollider hitbox;
         MatadorModel model;
         MatadorDashStreaks streaks;
-        const float DartSpread = 90f;
-        readonly MatadorDart[] darts = new MatadorDart[3];
-        bool aimingDart, dartsInFlight;
         MatadorShotgun shotgun;
         internal bool AimingShotgun { get; private set; }
         Vector2 arenaRadii;
@@ -74,14 +70,13 @@ namespace BullFighting
         Vector3 shotDirection;
         int hopsInPattern;
         public int Health { get; private set; }
-        public int MaxHealth { get; private set; }
         public Vector3 HeadPosition => model.Root.TransformPoint(Vector3.up * BodyHeight);
 
         public Variant Kind { get; private set; }
         float HopDuration => settings.hopInterval * 0.7f;
 
         internal void Initialize(MatadorTuning tuning, BullMotor player, MatadorModel visual, Vector2 radii, BullHitTuning hit,
-            MatadorShotgun weapon, Material dartColor, MatadorZone controlZone)
+            MatadorShotgun weapon, MatadorZone controlZone)
         {
             settings = tuning;
             hitSettings = hit;
@@ -89,8 +84,6 @@ namespace BullFighting
             model = visual;
             shotgun = weapon;
             zone = controlZone;
-            for (int i = 0; i < darts.Length; i++)
-                darts[i] = MatadorDart.Create(transform.parent, dartColor);
             arenaRadii = radii;
             body = GetComponent<Rigidbody>();
             body.isKinematic = true;
@@ -112,7 +105,6 @@ namespace BullFighting
             flipping = false;
             streaks.Stop();
             StopAiming();
-            ClearDarts();
             zone.Clear();
             if (IsTroupe) troupe.Reset();
             if (IsNinja) ninja.Hide();
@@ -131,17 +123,23 @@ namespace BullFighting
             spawn.y = transform.parent.position.y + BodyHeight * BodyScale;
             Vector3 position = spawn + transform.parent.right * (twinSide * (atGate ? 0.75f : 1.6f));
             position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
+            model.SetCostume(variant);
             if (IsNinja) ninja.Show();
-            if (IsGiant) position = transform.parent.position + Vector3.up * (BodyHeight * BodyScale);
+            if (IsGiant) position = GuardPoint(GuardAngle(bull.Track.Center - bull.Position));
             else if (atGate) position.z = transform.parent.position.z + arenaRadii.y - 2.5f;
-            else if (variant == Variant.Shotgun || variant == Variant.Confuse || variant == Variant.Joker)
+            else if (variant == Variant.Shotgun || variant == Variant.Witch)
             {
                 float side = bull.Position.x < transform.parent.position.x ? 1f : -1f;
-                position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight, 0f);
+                position = transform.parent.position + new Vector3(side * arenaRadii.x * 0.5f, BodyHeight * BodyScale, 0f);
             }
 
-            clearingCape = dodgedRush = false;
-            Health = MaxHealth = IsGiant ? 3 : IsTroupe || IsNinja ? 1 : Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1);
+            dodgedRush = false;
+            Health = variant switch
+            {
+                Variant.Basic or Variant.Shotgun or Variant.Giant or Variant.Witch => 2,
+                Variant.Troupe or Variant.Ninja => 1,
+                _ => Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1)
+            };
             // Reactivating a Rigidbody reads its initial pose from the transform.
             transform.position = position;
             model.Cape.SetActive(false);
@@ -163,15 +161,13 @@ namespace BullFighting
             if (IsTroupe) troupe.Spawn();
             StopAiming();
             zone.Clear();
-            ClearDarts();
             substituting = recovering = throwingStar = false;
             patternReadyAt = Time.fixedTime;
-            nextTaunt = Time.fixedTime + settings.tauntInterval * (twinSide > 0 ? 1.5f : 1f);
+            if (Kind == Variant.Basic) nextTaunt = Time.fixedTime + settings.tauntInterval * (twinSide > 0 ? 1.5f : 1f);
             float interval = Kind switch
             {
                 Variant.Shotgun => settings.shotgunInterval,
-                Variant.Confuse => settings.dartInterval,
-                Variant.Joker => settings.zoneInterval,
+                Variant.Witch => settings.zoneInterval,
                 _ => float.PositiveInfinity
             };
             nextSpecial = Time.fixedTime + interval;
@@ -191,7 +187,6 @@ namespace BullFighting
             }
             streaks.Stop();
             StopAiming();
-            ClearDarts();
             zone.Clear();
             if (IsTroupe)
             {
@@ -240,7 +235,7 @@ namespace BullFighting
                 TickGiant();
                 return;
             }
-            if (Health > 0) body.MoveRotation(Facing(body.position));
+            if (Health > 0) body.MoveRotation(AimingShotgun || shotgun.Firing ? Quaternion.LookRotation(-shotDirection) : Facing(body.position));
             if (IsTroupe && bull.RageFull) return;
             if (IsTroupe)
             {
@@ -248,13 +243,7 @@ namespace BullFighting
                 return;
             }
             if (IsNinja && !bull.RageFull && flight == null && TickNinja()) return;
-            if (Kind == Variant.Joker) zone.Tick();
-            if (dartsInFlight && !System.Array.Exists(darts, dart => dart.gameObject.activeSelf))
-            {
-                dartsInFlight = false;
-                patternReadyAt = Time.fixedTime + settings.patternRecoverySeconds;
-            }
-
+            if (Kind == Variant.Witch) zone.Tick();
 
             if (flipping && UsesLongDodge)
             {
@@ -300,7 +289,7 @@ namespace BullFighting
             if (!bull.TauntLap) ownsTauntLap = false;
             // Only the twin that triggered the lap should dodge the forced charge.
             if (partner && bull.TauntLap && !ownsTauntLap) return;
-            if (Kind == Variant.Basic && (TauntZone.activeSelf || bull.TauntLap))
+            if (Kind == Variant.Basic && (model.Cape.activeSelf || bull.TauntLap))
             {
                 TickBasicTaunt();
                 return;
@@ -308,30 +297,12 @@ namespace BullFighting
             if (bull.Celebrating)
             {
                 // Let the bull finish facing center before another taunt can take over.
-                nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
+                if (Kind == Variant.Basic)
+                    nextTaunt = Mathf.Max(nextTaunt, Time.fixedTime + settings.hopInterval);
                 return;
             }
-            if (bull.RushingCape)
-            {
-                TickCape();
-                return;
-            }
-            if (clearingCape && Vector3.ProjectOnPlane(bull.Position - body.position, Vector3.up).sqrMagnitude > 4f)
-                clearingCape = false;
-            if (!AimingShotgun && !clearingCape && !bull.Dashing &&
+            if (!AimingShotgun && !bull.Dashing &&
                 (UsesLongDodge ? TryLongDodge() : TrySideFlip())) return;
-            if (aimingDart)
-            {
-                if (Time.fixedTime >= fireAt)
-                {
-                    StopAiming();
-                    foreach (var dart in darts) dart.Launch(settings, 2f * arenaRadii.magnitude);
-                    dartsInFlight = true;
-                    nextSpecial = Time.fixedTime + settings.dartInterval;
-                    nextHop = Time.fixedTime + settings.hopInterval;
-                }
-                return;
-            }
 
             if (AimingShotgun)
             {
@@ -355,14 +326,15 @@ namespace BullFighting
                 return;
             }
 
-            if (dartsInFlight || Time.fixedTime < patternReadyAt)
+            if (Time.fixedTime < patternReadyAt)
             {
                 Hop();
                 return;
             }
 
             if (Time.fixedTime >= nextSpecial && TryStartSpecial()) return;
-            if (Time.fixedTime >= nextTaunt && (!partner || !partner.TauntZone.activeSelf))
+            if (Kind == Variant.Basic && Time.fixedTime >= nextTaunt &&
+                (!partner || !partner.isActiveAndEnabled || !partner.model.Cape.activeSelf))
             {
                 streaks.Stop();
                 var mark = body.position;
@@ -373,113 +345,77 @@ namespace BullFighting
                 model.Pose(0f, 1f);
                 tauntEnds = Time.fixedTimeAsDouble + settings.tauntDuration;
                 nextTaunt = Time.fixedTime + settings.tauntInterval;
-                if (Kind == Variant.Basic)
-                {
-                    dodgedRush = false;
-                    TauntZone.SetActive(true);
-                    TickBasicTaunt();
-                }
-                else TickCape();
+                dodgedRush = false;
+                TickBasicTaunt();
                 return;
             }
             Hop();
         }
 
-        void TickBasicTaunt()
+        // The expanding area is a warning. Sample the full footprint once at expiry.
+        bool UpdateTauntZone(out float progress)
         {
-            if (TauntZone.activeSelf)
+            const float warning = 0.5f, hold = 1f;
+            double remaining = tauntEnds - Time.fixedTimeAsDouble;
+            if (remaining <= 0.000001)
             {
-                double remaining = tauntEnds - Time.fixedTimeAsDouble;
-                float progress = Mathf.Clamp01(1f - (float)remaining / settings.tauntDuration);
-                float radius = settings.basicTauntRadius * progress;
-                TauntZone.transform.localScale = Vector3.one * (2f * radius);
-                if (!bull.TauntLap && bull.TouchesTaunt(body.position, radius))
+                progress = 1f;
+                if (double.IsNegativeInfinity(tauntEnds)) return false;
+                tauntEnds = double.NegativeInfinity;
+                TauntZone.SetActive(false);
+                bool caught = IsGiant
+                    ? bull.TouchesOval(bull.Track.Center, bull.Track.MarkingRadii)
+                    : bull.TouchesTaunt(body.position, settings.basicTauntRadius);
+                if (caught)
                 {
                     ownsTauntLap = true;
                     bull.BeginTauntLap(body.position, hitSettings.lapSeconds);
                 }
-
-                if (remaining <= 0.000001)
-                {
-                    TauntZone.SetActive(false);
-                    if (!bull.TauntLap)
-                    {
-                        EndTaunt();
-                        StartHopping(body.position, true);
-                        return;
-                    }
-                }
+                return false;
             }
-
-            if (!bull.RushingCape || dodgedRush) return;
-            // Start the sidestep about a quarter second before contact.
-            float gap = Vector3.Dot(body.position - bull.Position, bull.RushDirection);
-            if (gap > 1.5f + bull.CapeRushSpeed * 0.25f) return;
-            dodgedRush = true;
-            model.Cape.SetActive(false);
-            model.Pose(0f, 0f);
-            SideFlip(bull.RushDirection, 1f);
-            Dodged?.Invoke();
+            float elapsed = settings.tauntDuration - (float)remaining;
+            progress = Mathf.InverseLerp(warning, settings.tauntDuration - hold, elapsed);
+            TauntZone.SetActive(progress > 0f);
+            return true;
         }
 
-        void TickCape()
+        void TickBasicTaunt()
         {
-            if (bull.RushingCape)
+            if (dodgedRush) return;
+            if (UpdateTauntZone(out float progress))
             {
-                if (bull.Recoiling)
-                {
-                    EndTaunt();
-                    StartHopping(body.position, true);
-                }
-                else if (bull.PassedCape)
-                {
-                    clearingCape = true;
-                    EndTaunt();
-                    StartHopping(body.position, true);
-                    DashDodged?.Invoke();
-                }
-                else if (Time.fixedTimeAsDouble + 0.000001 >= tauntEnds)
-                {
-                    EndTaunt();
-                    StartHopping(body.position, true);
-                }
+                float radius = settings.basicTauntRadius * progress;
+                TauntZone.transform.localScale = Vector3.one * (2f * radius);
                 return;
             }
-
-            if (Time.fixedTime >= tauntEnds)
+            if (!bull.TauntLap)
             {
                 EndTaunt();
                 StartHopping(body.position, true);
                 return;
             }
 
-            // Lock the line once so steering cannot turn back after crossing the cloth.
-            Vector3 target = model.CapePassPoint;
-            Vector3 direction = Vector3.ProjectOnPlane(target - bull.Position, Vector3.up).normalized;
-            if (direction == Vector3.zero) direction = bull.Forward;
-            bull.RushCape(target, direction);
-            // Release on the last physics tick within the rush limit.
-            double steps = System.Math.Floor(MaxCapeRushSeconds / Time.fixedDeltaTime + 0.000001);
-            tauntEnds = Time.fixedTimeAsDouble + steps * Time.fixedDeltaTime;
-        }
-
-        void ClearDarts()
-        {
-            dartsInFlight = false;
-            foreach (var dart in darts) dart.gameObject.SetActive(false);
+            if (!bull.RushingCape) return;
+            // Start the sidestep about a quarter second before contact.
+            float gap = Vector3.Dot(body.position - bull.Position, bull.RushDirection);
+            if (gap > 1.5f + bull.CapeRushSpeed * 0.25f) return;
+            dodgedRush = true;
+            TauntZone.SetActive(false);
+            model.Cape.SetActive(false);
+            model.Pose(0f, 0f);
+            SideFlip(bull.RushDirection, 1f);
+            Dodged?.Invoke();
         }
 
         void StopAiming()
         {
             AimingShotgun = false;
-            aimingDart = false;
-            foreach (var dart in darts) dart.HideAim();
             shotgun.Hide();
         }
 
         bool TryStartSpecial()
         {
-            if (Kind == Variant.Joker)
+            if (Kind == Variant.Witch)
             {
                 if (zone.Busy) return false;
                 body.position = to;
@@ -496,31 +432,13 @@ namespace BullFighting
                     offset.sqrMagnitude > settings.shotgunRange * settings.shotgunRange)
                     return false;
 
-                // Keep the warning and hit test on the same world direction while the actor turns.
+                // Keep the held prop and warning facing the same way.
                 body.position = to;
                 shotDirection = offset.normalized;
+                body.rotation = Quaternion.LookRotation(-shotDirection);
                 shotgun.Aim(settings.shotgunRange, settings.shotgunAngle, shotDirection);
                 fireAt = Time.fixedTimeAsDouble + settings.shotgunWindup;
                 AimingShotgun = true;
-                return true;
-            }
-
-            if (Kind == Variant.Confuse && !dartsInFlight)
-            {
-                // Aim during the windup so the player can move out of the line.
-                Vector3 target = bull.Position;
-                Vector3 origin = new Vector3(to.x, target.y, to.z);
-                Vector3 offset = target - origin;
-                if (offset.sqrMagnitude < settings.dartMinimumDistance * settings.dartMinimumDistance) return false;
-
-                for (int i = 0; i < darts.Length; i++)
-                {
-                    float angle = DartSpread * ((float)i / (darts.Length - 1) - 0.5f);
-                    darts[i].Aim(origin, Quaternion.AngleAxis(angle, Vector3.up) * offset);
-                }
-                body.MovePosition(to);
-                fireAt = Time.fixedTime + settings.dartWindup;
-                aimingDart = true;
                 return true;
             }
 
@@ -552,7 +470,6 @@ namespace BullFighting
             Vector3 right = Vector3.Cross(Vector3.up, forward);
             float side = Vector3.Dot(body.position - center, right) >= 0f ? 1f : -1f;
             SideFlip(forward, side);
-            EndTaunt();
             Dodged?.Invoke();
             return true;
         }
@@ -585,7 +502,6 @@ namespace BullFighting
             }
         }
 
-        // Leave room beyond the cloth for the bull's body before wall recoil.
         float ArenaScale(Vector3 offset)
         {
             return new Vector2(offset.x / MovementRadii.x, offset.z / MovementRadii.y).magnitude;
@@ -609,7 +525,7 @@ namespace BullFighting
                 Vector3 candidate = offset + step;
                 if (ArenaScale(candidate) > 1f)
                     step = Vector3.ClampMagnitude(new Vector3(-offset.x, 0f, -offset.z), distance);
-                // Keep the twins' landing positions and health bars apart.
+                // Keep the twins' landing positions apart.
                 if (partner && partner.isActiveAndEnabled && !partner.InMotion &&
                     (from + step - partner.to).sqrMagnitude < 1.5f * 1.5f)
                 {
@@ -629,11 +545,12 @@ namespace BullFighting
         void LateUpdate()
         {
             streaks?.Tick(Time.deltaTime);
+            model?.TickCostume();
             shotgun?.Tick();
             if (IsGiant && !bull.RageFull)
             {
                 if (giantState == GiantState.Grip) model.GripHorns(bull.head);
-                if (TauntZone.activeSelf) TauntZone.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                if (TauntZone.activeSelf) TauntZone.transform.SetPositionAndRotation(zoneCenter, Quaternion.Euler(90f, 0f, 0f));
             }
         }
 
@@ -654,15 +571,15 @@ namespace BullFighting
 
         void TryHit(Collider other)
         {
-            if (InMotion || !other.attachedRigidbody || other.attachedRigidbody.gameObject != bull.gameObject) return;
-            bull.ClearConfusion();
+            if (InMotion || !hitbox.enabled || !other.attachedRigidbody ||
+                other.attachedRigidbody.gameObject != bull.gameObject) return;
             if (IsGiant)
             {
-                TryGiantContact();
+                if (bull.IsDashContact(other)) TryGiantContact();
                 return;
             }
-            if (bull.RageFull || bull.RushingCape || bull.TauntLap || clearingCape) return;
-            if (!bull.DashStep) return;
+            if (!bull.IsDashContact(other)) return;
+            if (bull.RageFull || bull.RushingCape || bull.TauntLap) return;
             if (TauntZone.activeSelf) TauntZone.SetActive(false);
             if (bull.Provoked || model.Cape.activeSelf) EndTaunt();
             TakeHit(bull.DashDirection);
@@ -763,12 +680,11 @@ namespace BullFighting
                 }
                 recovering = false;
                 ninja.Recover();
-                nextTaunt = Time.fixedTime + settings.tauntInterval;
                 StartHopping(body.position);
             }
             if (throwingStar)
             {
-                // Finish the big step before allowing a dodge or cape to interrupt.
+                // Finish the big step before allowing a dodge to interrupt.
                 if (MoveInArc(HopDuration, settings.hopHeight) >= 1f)
                 {
                     throwingStar = false;
@@ -811,10 +727,14 @@ namespace BullFighting
                 ninja.EndPattern();
             }
             if (IsTroupe) troupe.CancelSpin();
-            else Health--;
+            else
+            {
+                Health--;
+                if (Health == 1 && (Kind is Variant.Basic or Variant.Shotgun or Variant.Giant or Variant.Witch))
+                    model.LaunchAccessory(direction);
+            }
             if (Health == 0)
             {
-                ClearDarts();
                 zone.Clear();
             }
             hitbox.enabled = false;

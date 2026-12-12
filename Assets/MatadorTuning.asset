@@ -16,7 +16,7 @@ MonoBehaviour:
   maximumHealth: 5
   counterHealth: 1
   tauntInterval: 10
-  tauntDuration: 2
+  tauntDuration: 3
   basicTauntRadius: 8
   giantScale: 2.5
   giantClashSeconds: 0.7
@@ -34,11 +34,6 @@ MonoBehaviour:
   shotgunRange: 32
   shotgunAngle: 40
   ragePerShotgunHit: 30
-  dartInterval: 1
-  dartMinimumDistance: 6
-  dartWindup: 0.45
-  dartSpeed: 27
-  confusionSeconds: 5
   zoneInterval: 7
   zoneFlightSeconds: 0.6
   zoneRadius: 4

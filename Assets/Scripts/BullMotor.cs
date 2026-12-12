@@ -18,6 +18,8 @@ namespace BullFighting
         public bool panelVisible;
         public Camera viewCamera;
 
+        internal Vector3 Position => body.position;
+        internal Vector3 Forward => body.rotation * Vector3.forward;
         public Vector3 Velocity => body == null ? Vector3.zero : body.linearVelocity;
         public float Speed => Velocity.magnitude;
         public bool Recoiling => recoilRemaining > 0f;
@@ -32,6 +34,7 @@ namespace BullFighting
         Vector3 dashDirection;
         Transform tauntTarget;
         int pendingRage;
+        float slowedUntil, slowedSpeedMultiplier;
         Vector3 lastPosition;
         double rage;
         public float Rage => (float)rage;
@@ -47,6 +50,7 @@ namespace BullFighting
 
         public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
         public bool Provoked => tauntTarget != null;
+        public bool Slowed => !Provoked && Time.fixedTime < slowedUntil;
         public Vector3 AimDirection { get; private set; }
         Rigidbody body;
         bool focused = true;
@@ -153,6 +157,11 @@ namespace BullFighting
                     StepSteering(forward, forwardSpeed, dt);
                 }
             }
+            if (Slowed)
+            {
+                float speedLimit = DashStep ? DashSpeed : MaxSpeed;
+                commandedVelocity = Vector3.ClampMagnitude(commandedVelocity, speedLimit * slowedSpeedMultiplier);
+            }
             body.linearVelocity = commandedVelocity;
         }
 
@@ -243,23 +252,42 @@ namespace BullFighting
             tauntTarget = target;
             pendingRage = rageGain;
             dashRemaining = recoilRemaining = 0f;
+            DashStep = false;
         }
 
         public void EndTaunt()
         {
             if (!Provoked) return;
             AddRage(pendingRage);
+            ClearTaunt();
+        }
+
+        void ClearTaunt()
+        {
             pendingRage = 0;
             tauntTarget = null;
             AimDirection = Vector3.zero;
         }
 
+        internal void ClearMatadorEffects()
+        {
+            if (Provoked) ClearTaunt();
+            slowedUntil = 0f;
+            if (!Circling) return;
+            lap = null;
+            commandedVelocity = body.linearVelocity = body.angularVelocity = Vector3.zero;
+        }
+
+        public void ApplyHarpoonSlow(float seconds, float speedMultiplier)
+        {
+            slowedUntil = Time.fixedTime + seconds;
+            slowedSpeedMultiplier = speedMultiplier;
+        }
+
         public void ResetBull()
         {
-            tauntTarget = null;
-            pendingRage = 0;
+            ClearMatadorEffects();
             rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
-            lap = null;
             DashStep = false;
             dashRemaining = 0f;
             recoilRemaining = 0f;

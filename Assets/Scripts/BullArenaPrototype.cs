@@ -6,6 +6,7 @@ namespace BullFighting
 {
     public sealed class BullArenaPrototype : MonoBehaviour
     {
+        static readonly string[] MatadorLabels = { "Basic", "Harpoon", "Rear" };
         readonly List<Material> materials = new List<Material>();
         [SerializeField] BullTuning tuning = null;
         enum MatadorMode { AI, PracticeDummy }
@@ -13,6 +14,10 @@ namespace BullFighting
         [SerializeField] MatadorTuning matadorTuning;
         MatadorTuning fallbackMatadorTuning;
         MatadorEnemy matador;
+        Renderer matadorBody;
+        Material[] matadorColors;
+        MatadorEnemy.Variant selectedMatador;
+        bool matadorSpawnPending;
         BullTuning runtimeTuning;
         BullMotor motor;
         BullHoofDust dust;
@@ -26,6 +31,8 @@ namespace BullFighting
         LineRenderer heading;
         [SerializeField] BullCameraTuning cameraTuning = null;
         [SerializeField] BullHitTuning hitTuning = null;
+        BullHitTuning activeHitTuning;
+        bool ownsHitTuning;
         DummyMatador practiceDummy;
         float framing;
         bool hitPending;
@@ -39,6 +46,9 @@ namespace BullFighting
 
         void Start()
         {
+            ownsHitTuning = !hitTuning;
+            activeHitTuning = ownsHitTuning ? ScriptableObject.CreateInstance<BullHitTuning>() : hitTuning;
+
             arenaCamera = Camera.main;
             if (arenaCamera == null) arenaCamera = new GameObject("Arena Camera", typeof(Camera)).GetComponent<Camera>();
             arenaCamera.orthographic = true;
@@ -119,15 +129,35 @@ namespace BullFighting
                 var enemy = new GameObject("Matador");
                 enemy.transform.SetParent(transform, false);
                 enemy.transform.localPosition = new Vector3(6f, 0.9f, 0f);
-                Shape("Matador body", PrimitiveType.Capsule, enemy.transform, Vector3.zero, new Vector3(0.65f, 0.9f, 0.65f), ivory);
+                matadorColors = new[]
+                {
+                    ivory,
+                    Material("Harpoon amber", new Color(1f, 0.61f, 0.12f)),
+                    Material("Rear teal", new Color(0.12f, 0.73f, 0.67f))
+                };
+                matadorBody = Shape("Matador body", PrimitiveType.Capsule, enemy.transform, Vector3.zero,
+                    new Vector3(0.65f, 0.9f, 0.65f), ivory).GetComponent<Renderer>();
                 var cape = Shape("Raised cape", PrimitiveType.Cube, enemy.transform, new Vector3(0.85f, 0.55f, 0.2f),
                     new Vector3(1.4f, 0.9f, 0.12f), red);
                 cape.transform.localRotation = Quaternion.Euler(35f, 0f, 0f);
+
+                var projectile = new GameObject("Matador harpoon").AddComponent<MatadorHarpoon>();
+                projectile.transform.SetParent(transform, false);
+                var shaft = Shape("Harpoon", PrimitiveType.Capsule, projectile.transform, new Vector3(0f, 0f, -0.5f),
+                    new Vector3(0.16f, 0.65f, 0.16f), matadorColors[1]);
+                shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                var aim = new GameObject("Harpoon aim").AddComponent<LineRenderer>();
+                aim.transform.SetParent(transform, false);
+                aim.sharedMaterial = matadorColors[1];
+                aim.widthMultiplier = 0.08f;
+                aim.positionCount = 2;
+
                 matador = enemy.AddComponent<MatadorEnemy>();
                 if (!matadorTuning) fallbackMatadorTuning = ScriptableObject.CreateInstance<MatadorTuning>();
                 matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, cape,
-                    new Vector2(arenaWidth, arenaDepth) * 0.5f, hitTuning);
+                    new Vector2(arenaWidth, arenaDepth) * 0.5f, activeHitTuning, projectile, aim);
                 matador.Hit += OnMatadorHit;
+                SelectMatador(MatadorEnemy.Variant.Basic);
             }
             else
             {
@@ -148,7 +178,7 @@ namespace BullFighting
                 var shadow = Shape("Ground shadow", PrimitiveType.Cylinder, dummy, Vector3.zero,
                     new Vector3(0.95f, 0.01f, 0.65f), Material("Shadow", new Color(0.32f, 0.19f, 0.09f)));
                 practiceDummy = dummy.gameObject.AddComponent<DummyMatador>();
-                practiceDummy.Initialize(hitTuning, model, shadow.transform, new Vector2(arenaWidth, arenaDepth) * 0.5f);
+                practiceDummy.Initialize(activeHitTuning, model, shadow.transform, new Vector2(arenaWidth, arenaDepth) * 0.5f);
                 practiceDummy.Hit += OnMatadorHit;
             }
 
@@ -181,11 +211,12 @@ namespace BullFighting
 
         void TickHit()
         {
-            if (hitPending && hitTuning)
+            var hit = activeHitTuning;
+            if (hitPending && hit)
             {
                 hitPending = false;
                 hitAge = 0f;
-                if (hitTuning.hitStopSeconds > 0f)
+                if (hit.hitStopSeconds > 0f)
                 {
                     PauseTime();
                 }
@@ -194,7 +225,7 @@ namespace BullFighting
             {
                 hitAge += Time.unscaledDeltaTime;
             }
-            if (!hitTuning || hitAge >= hitTuning.hitStopSeconds) ResumeTime();
+            if (!hit || hitAge >= hit.hitStopSeconds) ResumeTime();
         }
 
         void PauseTime()
@@ -225,14 +256,15 @@ namespace BullFighting
 
         void FollowBull(bool snap)
         {
+            var hit = activeHitTuning;
             var target = motor.transform.position;
             float zoomTarget = motor.Dashing ? 1f : 0f;
             dashZoom = snap || cameraTuning.dashZoomSeconds <= 0f
                 ? zoomTarget
                 : Mathf.MoveTowards(dashZoom, zoomTarget, Time.deltaTime / cameraTuning.dashZoomSeconds);
             float size = cameraTuning.orthographicSize * Mathf.SmoothStep(1f, cameraTuning.dashZoomMultiplier, dashZoom);
-            if (hitTuning && hitAge < hitTuning.zoomSeconds)
-                size *= 1f - hitTuning.zoomAmount * Mathf.SmoothStep(1f, 0f, hitAge / hitTuning.zoomSeconds);
+            if (hit && hitAge < hit.zoomSeconds)
+                size *= 1f - hit.zoomAmount * Mathf.SmoothStep(1f, 0f, hitAge / hit.zoomSeconds);
             float limit = size * Mathf.Min(1f, arenaCamera.aspect) * 0.5f;
             var ahead = Vector3.ClampMagnitude(LookAhead(), limit);
             if (snap || cameraTuning.smoothTime <= 0f)
@@ -255,17 +287,17 @@ namespace BullFighting
                 var halfGap = (opponent - target) * 0.5f;
                 cameraFocus = Vector3.Lerp(cameraFocus, target + halfGap, Mathf.SmoothStep(0f, 1f, framing));
                 var localGap = Quaternion.Inverse(rotation) * halfGap;
-                float padding = 2f + hitTuning.flightHeight * Mathf.Cos(cameraTuning.pitch * Mathf.Deg2Rad);
+                float padding = 2f + hit.flightHeight * Mathf.Cos(cameraTuning.pitch * Mathf.Deg2Rad);
                 float fit = Mathf.Max((Mathf.Abs(localGap.x) + 2f) / arenaCamera.aspect, Mathf.Abs(localGap.y) + padding);
                 size = Mathf.Lerp(size, Mathf.Max(size, fit), framing);
             }
             arenaCamera.orthographicSize = size;
-            if (hitTuning && hitAge < hitTuning.shakeSeconds)
+            if (hit && hitAge < hit.shakeSeconds)
             {
-                float phase = hitAge * hitTuning.shakeFrequency * 2f * Mathf.PI;
-                float fade = 1f - hitAge / hitTuning.shakeSeconds;
+                float phase = hitAge * hit.shakeFrequency * 2f * Mathf.PI;
+                float fade = 1f - hitAge / hit.shakeSeconds;
                 var shake = new Vector3(0.8f * Mathf.Cos(phase), 0.6f * Mathf.Sin(phase * 1.37f), 0f);
-                cameraFocus += rotation * shake * (hitTuning.shakeAmplitude * fade * fade);
+                cameraFocus += rotation * shake * (hit.shakeAmplitude * fade * fade);
             }
             arenaCamera.transform.SetPositionAndRotation(cameraFocus - rotation * Vector3.forward * 30f, rotation);
         }
@@ -276,6 +308,7 @@ namespace BullFighting
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.f1Key.wasPressedThisFrame) showPanel = !showPanel;
             if (keyboard != null && keyboard.rKey.wasPressedThisFrame) ResetRun();
+            if (matadorSpawnPending) TrySpawnSelectedMatador();
             motor.panelVisible = showPanel;
             motor.panelRect = panel;
         }
@@ -285,9 +318,28 @@ namespace BullFighting
             ClearHit();
             if (practiceDummy) practiceDummy.ResetDummy();
             motor.ResetBull();
-            if (matador) matador.ResetEnemy();
+            if (matador) SelectMatador(selectedMatador);
             dust.Clear();
             FollowBull(true);
+        }
+
+        void SelectMatador(MatadorEnemy.Variant variant)
+        {
+            selectedMatador = variant;
+            ClearHit();
+            framing = 0f;
+            motor.ClearMatadorEffects();
+            matador.Despawn();
+            matadorSpawnPending = true;
+            TrySpawnSelectedMatador();
+        }
+
+        void TrySpawnSelectedMatador()
+        {
+            if (!matador.TrySpawn(selectedMatador)) return;
+            matadorSpawnPending = false;
+            matadorBody.sharedMaterial = matadorColors[(int)selectedMatador];
+            matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
         void LateUpdate()
@@ -370,16 +422,33 @@ namespace BullFighting
                 return;
             }
             DrawRage();
-            string opponent = matador ? $"Matador HP {matador.Health}" : "Practice Dummy";
+            string opponent = "Practice Dummy";
+            if (matador)
+            {
+                if (matador.gameObject.activeSelf) opponent = $"{matador.Kind} HP {matador.Health}";
+                else if (matadorSpawnPending) opponent = $"Waiting to spawn {selectedMatador}";
+                else opponent = $"{selectedMatador} defeated";
+            }
+            string bullStatus = motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "";
+            if (motor.Slowed) bullStatus += "   |   SLOWED";
             string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard ? "WASD / arrows" : "Cursor";
+            string panelContents = matador ? "matador / tuning" : "tuning";
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   {steeringKeys}: steer   |   Space: dash   |   R: reset");
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{bullStatus}\nF1: {panelContents}   |   {steeringKeys}: steer   |   Space: dash   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
 
         void DrawPanel(int id)
         {
+            if (matador)
+            {
+                GUILayout.Label("Matador");
+                int choice = GUILayout.Toolbar((int)selectedMatador, MatadorLabels);
+                if (choice != (int)selectedMatador) SelectMatador((MatadorEnemy.Variant)choice);
+                if (GUILayout.Button("Respawn selected matador")) SelectMatador(selectedMatador);
+            }
+
             var settings = motor.tuning;
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Select one input. Both use the same motor.");
@@ -442,6 +511,7 @@ namespace BullFighting
         {
             if (runtimeTuning) Destroy(runtimeTuning);
             if (fallbackMatadorTuning) Destroy(fallbackMatadorTuning);
+            if (ownsHitTuning && activeHitTuning) Destroy(activeHitTuning);
             foreach (var material in materials) if (material != null) Destroy(material);
         }
     }

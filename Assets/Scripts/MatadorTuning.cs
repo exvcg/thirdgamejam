@@ -18,5 +18,17 @@ namespace BullFighting
         [Min(0.1f)] public float stepDistance = 1f;
         [Min(1f)] public float largeStepMultiplier = 5f;
         [Min(0f)] public float hopHeight = 0.35f;
+
+        [Header("Harpoon matador")]
+        [Min(0.1f)] public float harpoonInterval = 4f;
+        [Min(1f)] public float harpoonMinimumDistance = 6f;
+        [Min(0.1f)] public float harpoonWindup = 0.45f;
+        [Min(1f)] public float harpoonSpeed = 18f;
+        [Min(0f)] public float harpoonSlowSeconds = 1.25f;
+        [Range(0.1f, 1f)] public float harpoonSpeedMultiplier = 0.55f;
+
+        [Header("Rear matador")]
+        [Min(0.1f)] public float rearAppearInterval = 5f;
+        [Min(2.5f)] public float rearAppearDistance = 6f;
     }
 }

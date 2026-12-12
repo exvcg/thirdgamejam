@@ -21,7 +21,6 @@ MonoBehaviour:
   hopInterval: 0.5
   stepDistance: 1
   smallStepsBeforeLargeStep: 3
-  counterSmallStepsBeforeLargeStep: 4
   largeStepMultiplier: 5
   hopHeight: 0.35
   shotgunInterval: 4
@@ -35,5 +34,6 @@ MonoBehaviour:
   dartWindup: 0.45
   dartSpeed: 18
   dartTurnLockSeconds: 5
-  rearAppearInterval: 5
-  rearAppearDistance: 6
+  ninjaRecoverySeconds: 4
+  shurikenSpeed: 18
+  ragePerShurikenHit: 10

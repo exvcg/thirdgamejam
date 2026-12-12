@@ -21,7 +21,6 @@ namespace BullFighting
         [Min(0.1f)] public float hopInterval = 0.5f;
         [Min(0.1f)] public float stepDistance = 1f;
         [Min(0)] public int smallStepsBeforeLargeStep = 3;
-        [Min(0)] public int counterSmallStepsBeforeLargeStep = 4;
         [Min(1f)] public float largeStepMultiplier = 5f;
         [Min(0f)] public float hopHeight = 0.35f;
 
@@ -41,8 +40,9 @@ namespace BullFighting
         [UnityEngine.Serialization.FormerlySerializedAs("harpoonTurnLockSeconds")]
         [Min(0f)] public float dartTurnLockSeconds = 5f;
 
-        [Header("Rear matador")]
-        [Min(0.1f)] public float rearAppearInterval = 5f;
-        [Min(2.5f)] public float rearAppearDistance = 6f;
+        [Header("Ninja matador")]
+        [Min(0.1f)] public float ninjaRecoverySeconds = 4f;
+        [Min(1f)] public float shurikenSpeed = 18f;
+        [Min(0)] public int ragePerShurikenHit = 10;
     }
 }

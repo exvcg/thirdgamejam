@@ -15,7 +15,7 @@ namespace BullFighting
         }
 
         const int Size = 6;
-        const float SlowestSpeed = 1.35f;
+        const float BaseGatherSpeed = 1.35f;
         readonly Member[] members = new Member[Size];
         readonly List<MatadorHoop> hoops = new();
         readonly BullArenaPrototype arena;
@@ -126,7 +126,7 @@ namespace BullFighting
                 member.start = wall + root.rotation * member.visual.localPosition;
                 member.visual.SetParent(arena.transform, true);
                 member.visual.position = member.start;
-                member.gatherSpeed = SlowestSpeed * Random.Range(1f, 2f);
+                member.gatherSpeed = BaseGatherSpeed * Random.Range(2f, 3f);
                 var radial = Quaternion.Euler(0f, phase + 360f * slot / Count, 0f) * Vector3.forward;
                 slot++;
                 member.landing = meeting + radial * radius;
@@ -156,11 +156,11 @@ namespace BullFighting
                     continue;
                 }
                 if (!member.alive) continue;
-                var facing = Quaternion.LookRotation(member.landing - meeting);
                 if (t < 1f)
                 {
                     var point = Vector3.Lerp(member.start, member.landing, t);
                     point.y += 4f * hit.flightHeight * t * (1f - t);
+                    var facing = MatadorModel.FacingBull(point, bull.Position, visual.rotation);
                     visual.SetPositionAndRotation(point, facing * Quaternion.Euler(t * 360f, 0f, 0f));
                     together = false;
                     continue;
@@ -168,7 +168,7 @@ namespace BullFighting
                 Vector3 position = landed ? visual.position : member.landing;
                 if (!bull.Celebrating && Count > 1)
                     position = Vector3.MoveTowards(position, meeting, member.gatherSpeed * Time.fixedDeltaTime);
-                visual.SetPositionAndRotation(position, facing);
+                visual.SetPositionAndRotation(position, MatadorModel.FacingBull(position, bull.Position, visual.rotation));
                 if ((position - meeting).sqrMagnitude > 0.01f) together = false;
                 if (struck || !bull.DashTouches(position, 0.4f)) continue;
                 member.alive = false;

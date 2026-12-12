@@ -121,12 +121,7 @@ namespace BullFighting
         internal const float CapeRushScale = 0.5f;
         internal float CapeRushSpeed { get; private set; }
         Vector3 capeDirection;
-        Vector3 capeOwner;
         internal bool RushingCape => capeDirection != Vector3.zero;
-        bool counterAllowed;
-        internal bool CanCounter => RushingCape && counterAllowed &&
-            Vector3.ProjectOnPlane(capeOwner - Position, Vector3.up).sqrMagnitude <= 1f;
-        internal bool AtDashSpeed => Speed >= NextDashDistance / Mathf.Max(Time.fixedDeltaTime, tuning.dashSeconds);
         public Vector3 AimDirection { get; private set; }
         public Vector3 HeadDirection => AimDirection != Vector3.zero ? AimDirection : transform.forward;
         Rigidbody body;
@@ -185,8 +180,8 @@ namespace BullFighting
                 CancelDash();
                 return;
             }
-            if (RushingCape && !CanCounter) return;
-            if (!Dashing && (space.wasPressedThisFrame || (CanCounter && space.isPressed)))
+            if (RushingCape) return;
+            if (!Dashing && space.wasPressedThisFrame)
             {
                 HoldingDash = true;
                 // Lock distance before the dash adds rage or a hit reduces it.
@@ -195,7 +190,6 @@ namespace BullFighting
                 dashDistance = NextDashDistance;
                 // Sample once so consecutive boosts cannot compound above the driving cap.
                 dashSpeedFloor = Mathf.Min(Speed, MaxSpeed) * 1.1f;
-                if (RushingCape) dashDirection = capeDirection;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
             }
@@ -585,14 +579,12 @@ namespace BullFighting
 
         public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
-        internal void RushCape(Vector3 owner, Vector3 target, Vector3 direction, bool allowCounter)
+        internal void RushCape(Vector3 target, Vector3 direction)
         {
             BeginTaunt(target);
             float step = Time.fixedDeltaTime;
             float duration = Mathf.Max(1, Mathf.RoundToInt(tuning.dashSeconds / step)) * step;
             CapeRushSpeed = CapeRushScale * NextDashDistance / duration;
-            counterAllowed = allowCounter;
-            capeOwner = owner;
             capeDirection = direction;
             CancelDash();
             recoilRemaining = 0f;
@@ -657,6 +649,8 @@ namespace BullFighting
             recoilVelocity = direction.normalized * (Mathf.Min(speed, MaxSpeed) * distanceScale);
             AddRage(rageGain);
         }
+
+        internal void ApplyShurikenHit(int rageGain) => AddRage(rageGain);
 
         internal void ApplyDartLock(Vector3 contactOffset, Vector3 incoming, float seconds)
         {

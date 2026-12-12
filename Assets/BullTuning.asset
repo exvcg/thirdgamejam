@@ -27,6 +27,7 @@ MonoBehaviour:
   turnAcceleration: 13
   angularFriction: 3
   maxAngularSpeed: 4
+  minTurnRadius: 2
   steeringAtMaxSpeed: 0.45
   mouseDeadZone: 0.4
   reboundRatio: 0.65

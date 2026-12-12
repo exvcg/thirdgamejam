@@ -7,7 +7,7 @@ namespace BullFighting
     public sealed class BullMotor : MonoBehaviour
     {
         public enum ControlMode { Mouse, Keyboard }
-        public ControlMode mode;
+        public ControlMode mode = ControlMode.Keyboard;
         public bool controlsEnabled = true;
         public BullTuning tuning;
         Vector3 commandedVelocity;
@@ -104,7 +104,8 @@ namespace BullFighting
         {
             float dt = Time.fixedDeltaTime;
             // Measure the completed physics step so pushing against a wall doesn't count.
-            if ((body.position - lastPosition).sqrMagnitude > 0.0001f * dt * dt)
+            Vector3 displacement = body.position - lastPosition;
+            if (displacement.sqrMagnitude > 0.0001f * dt * dt)
                 AddRage(tuning.ragePerMovingSecond * dt);
             lastPosition = body.position;
             if (GameOver)
@@ -138,8 +139,19 @@ namespace BullFighting
             else
             {
                 Vector3 forward = body.rotation * Vector3.forward;
-                StepSteering(forward, dt);
-                commandedVelocity = Recoiling ? StepRecoil(dt) : StepDrive(forward, dt);
+                if (Recoiling)
+                {
+                    body.angularVelocity = Vector3.zero;
+                    commandedVelocity = StepRecoil(dt);
+                }
+                else
+                {
+                    commandedVelocity = StepDrive(forward, dt);
+                    // Only spend distance actually travelled, and stop turning if drive reverses.
+                    float forwardSpeed = Mathf.Min(Vector3.Dot(displacement, forward) / dt,
+                        Vector3.Dot(commandedVelocity, forward));
+                    StepSteering(forward, forwardSpeed, dt);
+                }
             }
             body.linearVelocity = commandedVelocity;
         }
@@ -171,7 +183,7 @@ namespace BullFighting
                 body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(commandedVelocity), 360f * dt));
         }
 
-        void StepSteering(Vector3 forward, float dt)
+        void StepSteering(Vector3 forward, float forwardSpeed, float dt)
         {
             body.maxAngularVelocity = tuning.maxAngularSpeed;
             float angularSpeed = body.angularVelocity.y;
@@ -183,8 +195,10 @@ namespace BullFighting
                 angularSpeed += Mathf.Clamp(error * 2f, -1f, 1f) * tuning.turnAcceleration * speedPenalty * dt;
             }
             angularSpeed *= Mathf.Exp(-tuning.angularFriction * dt);
-            body.angularVelocity = Vector3.up * Mathf.Clamp(angularSpeed, -tuning.maxAngularSpeed, tuning.maxAngularSpeed);
-
+            // v = r * omega. Limit residual spin as well as new steering input.
+            float limit = Mathf.Min(tuning.maxAngularSpeed,
+                Mathf.Max(0f, forwardSpeed) / Mathf.Max(0.1f, tuning.minTurnRadius));
+            body.angularVelocity = Vector3.up * Mathf.Clamp(angularSpeed, -limit, limit);
         }
 
         Vector3 StepRecoil(float dt)

@@ -25,6 +25,7 @@ namespace BullFighting
         [Range(2, 30)] public float turnAcceleration = 13f;
         [Range(0.5f, 10)] public float angularFriction = 3f;
         [Min(0.1f)] public float maxAngularSpeed = 4f;
+        [Range(0.5f, 6f)] public float minTurnRadius = 2f;
         [Range(0, 1)] public float steeringAtMaxSpeed = 0.45f;
         [Min(0)] public float mouseDeadZone = 0.4f;
 

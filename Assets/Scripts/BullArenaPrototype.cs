@@ -371,8 +371,9 @@ namespace BullFighting
             }
             DrawRage();
             string opponent = matador ? $"Matador HP {matador.Health}" : "Practice Dummy";
+            string steeringKeys = motor.mode == BullMotor.ControlMode.Keyboard ? "WASD / arrows" : "Cursor";
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
-                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   Cursor / WASD / arrows: steer   |   Space: dash   |   R: reset");
+                $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   {steeringKeys}: steer   |   Space: dash   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
             if (showPanel) panel = GUI.Window(72401, panel, DrawPanel, "BULL / CONTROL LAB");
         }
@@ -382,19 +383,17 @@ namespace BullFighting
             var settings = motor.tuning;
             scroll = GUILayout.BeginScrollView(scroll);
             GUILayout.Label("Select one input. Both use the same motor.");
-            bool wasMouse = motor.mode == BullMotor.ControlMode.Mouse;
-            bool mouse = GUILayout.Toggle(wasMouse, "Mouse control");
-            if (mouse != wasMouse) motor.mode = mouse ? BullMotor.ControlMode.Mouse : BullMotor.ControlMode.Keyboard;
-            bool wasKeyboard = motor.mode == BullMotor.ControlMode.Keyboard;
-            bool keyboard = GUILayout.Toggle(wasKeyboard, "Keyboard control");
-            if (keyboard != wasKeyboard) motor.mode = keyboard ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
+            int selection = GUILayout.Toolbar(motor.mode == BullMotor.ControlMode.Keyboard ? 0 : 1,
+                new[] { "Keyboard (default)", "Mouse" });
+            motor.mode = selection == 0 ? BullMotor.ControlMode.Keyboard : BullMotor.ControlMode.Mouse;
             motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Auto-charge + steering (OFF = coast)");
-            GUILayout.Label($"Mouse: move cursor to steer.\nKeyboard: steer with WASD / arrows.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
+            GUILayout.Label($"Keyboard: steer with WASD / arrows.\nMouse: move cursor to steer.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
             Slider("Acceleration", ref settings.acceleration, 5f, 40f);
             Slider("Base maximum speed", ref settings.maxSpeed, 4f, 22f);
             Slider("Dash speed multiplier", ref settings.dashSpeedMultiplier, 0.5f, 5f);
             GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Dash: {motor.DashSpeed:0.##} m/s");
             Slider("Turn acceleration", ref settings.turnAcceleration, 2f, 30f);
+            Slider("Minimum turn radius (m)", ref settings.minTurnRadius, 0.5f, 6f);
             Slider("Angular friction", ref settings.angularFriction, 0.5f, 10f);
             Slider("Forward friction", ref settings.forwardFriction, 0.1f, 4f);
             Slider("Lateral grip", ref settings.lateralFriction, 0.2f, 12f);

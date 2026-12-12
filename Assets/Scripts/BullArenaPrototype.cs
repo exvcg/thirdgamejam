@@ -48,6 +48,7 @@ namespace BullFighting
         Transform bullVisual, torso, hindquarters;
         bool airborne;
         Mesh headMesh;
+        PhysicsMaterial bullSlide;
         Vector3 previousPosition;
         float previousYaw, rearOffset;
         float brakePose;
@@ -116,11 +117,26 @@ namespace BullFighting
             bull.transform.SetParent(transform);
             bull.transform.localPosition = duel ? new Vector3(0f, 0.7f, 2.5f - radii.y) : new Vector3(-6f, 0.7f, 0f);
             bull.transform.localRotation = duel ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
-            var collider = bull.AddComponent<SphereCollider>();
-            collider.center = new Vector3(0f, 0f, 0.55f);
-            collider.radius = 0.7f;
+            var torsoCollider = bull.AddComponent<CapsuleCollider>();
+            torsoCollider.direction = 2; // Local Z, from rump to shoulders.
+            torsoCollider.height = 2.1f;
+            torsoCollider.radius = 0.6f;
+            // Keep the impact volume on the rigidbody, independent of visual head yaw.
+            var headCollider = bull.AddComponent<SphereCollider>();
+            headCollider.center = new Vector3(0f, 0.32f, 1.22f);
+            headCollider.radius = 0.36f;
+            // Let the solver remove inward speed while keeping motion along the wall.
+            bullSlide = new PhysicsMaterial("Bull wall slide")
+            {
+                staticFriction = 0f,
+                dynamicFriction = 0f,
+                frictionCombine = PhysicsMaterialCombine.Minimum,
+                bounciness = 0f
+            };
+            torsoCollider.sharedMaterial = headCollider.sharedMaterial = bullSlide;
             bull.AddComponent<Rigidbody>();
             motor = bull.AddComponent<BullMotor>();
+            motor.HeadCollider = headCollider;
             motor.WallHit += OnWallHit;
             motor.RageChanged += ShowRageChange;
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
@@ -1238,6 +1254,7 @@ namespace BullFighting
         {
             rageVignette?.Dispose();
             if (headMesh) Destroy(headMesh);
+            if (bullSlide) Destroy(bullSlide);
             if (motor)
             {
                 motor.WallHit -= OnWallHit;

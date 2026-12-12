@@ -20,6 +20,8 @@ MonoBehaviour:
   patternRecoverySeconds: 1
   hopInterval: 0.5
   stepDistance: 1
+  smallStepsBeforeLargeStep: 3
+  counterSmallStepsBeforeLargeStep: 4
   largeStepMultiplier: 5
   hopHeight: 0.35
   harpoonInterval: 4

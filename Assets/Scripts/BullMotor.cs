@@ -21,6 +21,7 @@ namespace BullFighting
         public Camera viewCamera;
         internal bool ShoulderView { get; set; }
         public Transform head;
+        internal SphereCollider HeadCollider { get; set; }
 
         internal Vector3 Position => body.position;
         internal Vector3 Forward => body.rotation * Vector3.forward;
@@ -32,7 +33,15 @@ namespace BullFighting
         public bool Braking => brakeHeld && !Recoiling && !Provoked && !Celebrating && !RageFull;
         public bool Dashing => dashRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
-        public bool DashStep { get; private set; }
+        SphereCollider dashHitbox;
+        public bool DashStep
+        {
+            get => dashHitbox.enabled;
+            private set
+            {
+                if (dashHitbox.enabled != value) dashHitbox.enabled = value;
+            }
+        }
         public Vector3 DashDirection => dashDirection;
         public bool Circling { get; private set; }
         const float BuckDuration = 0.9f;
@@ -109,11 +118,20 @@ namespace BullFighting
             spawn = body.position;
             spawnRotation = body.rotation;
             body.useGravity = false;
+            // The raised head tilts the compound inertia axes. Keep the locked
+            // rotation axes aligned with the bull so steering stays horizontal.
+            body.inertiaTensorRotation = Quaternion.identity;
             body.constraints = RigidbodyConstraints.FreezePositionY | RigidbodyConstraints.FreezeRotationX | RigidbodyConstraints.FreezeRotationZ;
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             body.linearDamping = 0f;
             body.angularDamping = 0f;
+            // Extend dash reach around the horns without changing wall contacts.
+            dashHitbox = gameObject.AddComponent<SphereCollider>();
+            dashHitbox.enabled = false;
+            dashHitbox.isTrigger = true;
+            dashHitbox.center = new Vector3(0f, 0.2f, 0.98f);
+            dashHitbox.radius = 0.75f;
         }
 
         void Update()
@@ -489,7 +507,7 @@ namespace BullFighting
             for (int i = 0; i < collision.contactCount; i++)
             {
                 var contact = collision.GetContact(i);
-                if (Vector3.Dot(commandedVelocity, contact.normal) >= 0f) continue;
+                if (contact.thisCollider != HeadCollider) continue;
                 dashRemaining = 0f;
                 float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
                 // StepRecoil samples before decelerating, so travel is speed * (duration + dt) / 2.

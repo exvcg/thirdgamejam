@@ -476,10 +476,10 @@ namespace BullFighting
             {
                 from = to;
                 float distance = settings.stepDistance;
-                int smallSteps = IsCounter ? 4 : 2;
-                bool largeStep = hopsInPattern == smallSteps;
+                int smallSteps = IsCounter ? settings.counterSmallStepsBeforeLargeStep : settings.smallStepsBeforeLargeStep;
+                bool largeStep = hopsInPattern >= smallSteps;
                 if (largeStep) distance *= settings.largeStepMultiplier;
-                hopsInPattern = (hopsInPattern + 1) % (smallSteps + 1);
+                hopsInPattern = largeStep ? 0 : hopsInPattern + 1;
                 float angle = Random.value * Mathf.PI * 2f;
                 var step = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * distance;
                 // Keep the entire hitbox inside the oval, including near the wall.

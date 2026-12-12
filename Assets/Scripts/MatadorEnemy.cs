@@ -538,7 +538,7 @@ namespace BullFighting
             var center = transform.parent.position + Vector3.up * BodyHeight;
             flight = new MatadorFlight(hitSettings, body.position, center, direction, arenaRadii,
                 BodyRadius, knockout: Health == 0);
-            bull.BeginBuck();
+            bull.CelebrateHit(hitSettings.lapSeconds, direction);
             Hit?.Invoke();
         }
     }

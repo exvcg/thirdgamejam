@@ -6,6 +6,7 @@ namespace BullFighting
 {
     public sealed class BullArenaPrototype : MonoBehaviour
     {
+        static readonly string[] CelebrationLabels = { "Buck in place", "Return to center" };
         static readonly string[] MatadorLabels = { "Basic", "Harpoon", "Rear", "Counter" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
@@ -913,6 +914,8 @@ namespace BullFighting
 
             var settings = motor.tuning;
             scroll = GUILayout.BeginScrollView(scroll);
+            GUILayout.Label("Hit celebration");
+            motor.HitCelebration = (BullMotor.Celebration)GUILayout.Toolbar((int)motor.HitCelebration, CelebrationLabels);
             GUILayout.Label("Select one input. Both use the same motor.");
             int selection = GUILayout.Toolbar(motor.mode == BullMotor.ControlMode.Keyboard ? 0 : 1,
                 new[] { "Keyboard (default)", "Mouse" });

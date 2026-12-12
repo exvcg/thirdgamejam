@@ -21,3 +21,11 @@ MonoBehaviour:
   stepDistance: 1
   largeStepMultiplier: 5
   hopHeight: 0.35
+  harpoonInterval: 4
+  harpoonMinimumDistance: 6
+  harpoonWindup: 0.45
+  harpoonSpeed: 18
+  harpoonSlowSeconds: 1.25
+  harpoonSpeedMultiplier: 0.55
+  rearAppearInterval: 5
+  rearAppearDistance: 6

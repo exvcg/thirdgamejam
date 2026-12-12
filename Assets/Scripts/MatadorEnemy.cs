@@ -129,7 +129,7 @@ namespace BullFighting
             dodgedRush = false;
             Health = variant switch
             {
-                Variant.Basic or Variant.Giant or Variant.Witch => 2,
+                Variant.Basic or Variant.Shotgun or Variant.Giant or Variant.Witch => 2,
                 Variant.Troupe or Variant.Ninja => 1,
                 _ => Random.Range(settings.minimumHealth, Mathf.Max(settings.minimumHealth, settings.maximumHealth) + 1)
             };
@@ -706,7 +706,7 @@ namespace BullFighting
             else
             {
                 Health--;
-                if (Health == 1 && (Kind == Variant.Basic || IsGiant || Kind == Variant.Witch))
+                if (Health == 1 && (Kind is Variant.Basic or Variant.Shotgun or Variant.Giant or Variant.Witch))
                     model.LaunchAccessory(direction);
             }
             if (Health == 0)

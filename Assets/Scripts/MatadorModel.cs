@@ -22,7 +22,7 @@ namespace BullFighting
         readonly Vector3[] vertices = new Vector3[2 * FaceSize];
         readonly Transform[] arms = new Transform[2], legs = new Transform[2];
         readonly Transform[] hands = new Transform[2];
-        readonly Transform hat, witch, cloak;
+        readonly Transform hat, hunterHat, witch, cloak;
         readonly Material velvet;
         readonly List<Mesh> costumeMeshes = new();
         internal Transform Hunter { get; }
@@ -69,12 +69,13 @@ namespace BullFighting
 
             Oval("Field coat", Hunter, coat, new(0, -.035f, 0), new(.61f, .64f, .5f));
             Oval("Neckerchief", Hunter, orange, new(0, .185f, -.025f), new(.55f, .14f, .49f));
-            Oval("Felt crown", Hunter, coat, new(0, .77f, 0), new(.76f, .44f, .7f));
-            BullArenaPrototype.Shape("Wide brim", PrimitiveType.Cylinder, Hunter, new(0, .664f, 0),
+            hunterHat = Joint("Hunter hat", Hunter, Vector3.up * .77f);
+            Oval("Felt crown", hunterHat, coat, Vector3.zero, new(.76f, .44f, .7f));
+            BullArenaPrototype.Shape("Wide brim", PrimitiveType.Cylinder, hunterHat, new(0, -.106f, 0),
                 new(1.12f, .028f, 1.02f), leather);
-            BullArenaPrototype.Shape("Hat band", PrimitiveType.Cylinder, Hunter, new(0, .726f, 0),
+            BullArenaPrototype.Shape("Hat band", PrimitiveType.Cylinder, hunterHat, new(0, -.044f, 0),
                 new(.78f, .04f, .72f), orange);
-            Oval("Feather", Hunter, ivory, new(.37f, .872f, -.1f), new(.11f, .42f, .07f))
+            Oval("Feather", hunterHat, ivory, new(.37f, .102f, -.1f), new(.11f, .42f, .07f))
                 .localRotation = Quaternion.Euler(0, 0, -29);
             BullArenaPrototype.Shape("Shoulder strap", PrimitiveType.Cube, Hunter, new(0, -.02f, .235f),
                 new(.087f, .54f, .045f), leather).transform.localRotation = Quaternion.Euler(0, 0, -40);
@@ -187,6 +188,8 @@ namespace BullFighting
             cloak.gameObject.SetActive(magic);
             hat.SetLocalPositionAndRotation(Vector3.up * .759f, Quaternion.identity);
             hat.gameObject.SetActive(!hunter && !magic);
+            hunterHat.SetLocalPositionAndRotation(Vector3.up * .77f, Quaternion.identity);
+            hunterHat.gameObject.SetActive(hunter);
             Hunter.gameObject.SetActive(hunter);
             foreach (Transform part in Root)
                 if (part.name is "Braid" or "Shirt" or "Tie" or "Smile")
@@ -200,7 +203,7 @@ namespace BullFighting
 
         internal void LaunchAccessory(Vector3 direction)
         {
-            flyingAccessory = witch.gameObject.activeSelf ? cloak : hat;
+            flyingAccessory = witch.gameObject.activeSelf ? cloak : Hunter.gameObject.activeSelf ? hunterHat : hat;
             flightTime = Time.time;
             flightOrigin = flyingAccessory.position;
             flightRotation = flyingAccessory.rotation;

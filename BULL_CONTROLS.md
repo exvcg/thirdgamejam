@@ -7,8 +7,12 @@
 - F1: 비교/튜닝 패널. Mouse / Keyboard를 켜거나 끄면 반대 방식으로 전환됩니다. 동시에 두 방식이 활성화되지는 않습니다.
 - Auto-charge + steering OFF: 입력을 차단하며 남은 관성으로 감속합니다.
 - Space를 한 번 누르면 현재 바라보는 방향으로 직진합니다. 돌진 중에는 조향과 추가 돌진 입력을 무시합니다. 벽에 부딪히면 즉시 반동으로 전환하며 반동 중에는 돌진할 수 없습니다. BullTuning의 Dash Seconds로 지속 시간을 조절합니다.
-- 대시 속도는 Max Speed × Dash Speed Multiplier입니다. 배율은 0.5~5배이며 F1에서 조절하면 계산된 속도가 표시됩니다.
+- 대시 속도는 현재 최고속도 × Dash Speed Multiplier이며 Max Rage Speed를 넘지 않습니다. F1에서 현재 최고속도와 대시 속도를 확인할 수 있습니다.
 - R을 누르면 돌진과 반동을 취소하고 위치와 속도를 초기화합니다.
+
+오른쪽 RAGE 게이지는 100/300에서 시작합니다. 실제 이동 중에는 초당 1씩 오르고 대시를 시작하면 10이 추가됩니다. 대시, 반동, 도발 돌진, 회전 연출 중의 이동 시간도 포함합니다. 대시로 투우사나 연습용 더미를 맞히면 명중당 분노가 50 감소하며 0 아래로 내려가지 않습니다. 감소량은 BullTuning의 Rage Reduction Per Hit에서 조절합니다. 분노가 가득 차면 게임이 멈추며 R로 다시 시작합니다.
+
+`Assets/BullTuning.asset`의 Rage 항목에서 Starting Rage, Max Rage, Rage Per Moving Second, Rage Per Dash, Max Rage Speed를 조절합니다. 분노가 100에서 300까지 오르면 주행 최고속도는 13에서 30 m/s까지 선형으로 증가하고 가속도도 같은 비율로 증가합니다.
 
 돌진 중에는 카메라 시야가 12% 넓어집니다. 돌진 종료나 벽 충돌 시 원래 시야로 돌아옵니다. `Assets/BullCameraTuning.asset`에서 Dash Zoom Multiplier를 1로 두면 효과가 꺼지고, Dash Zoom Seconds로 확대·복귀 시간을 조절할 수 있습니다.
 

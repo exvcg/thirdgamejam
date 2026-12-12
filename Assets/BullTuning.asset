@@ -18,6 +18,12 @@ MonoBehaviour:
   lateralFriction: 7.2
   dashSeconds: 0.5
   dashSpeedMultiplier: 1.2
+  startingRage: 100
+  maxRage: 300
+  ragePerMovingSecond: 1
+  ragePerDash: 10
+  rageReductionPerHit: 50
+  maxRageSpeed: 30
   turnAcceleration: 13
   angularFriction: 3
   maxAngularSpeed: 4

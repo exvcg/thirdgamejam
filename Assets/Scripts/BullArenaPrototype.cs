@@ -173,7 +173,11 @@ namespace BullFighting
             return Vector3.ClampMagnitude(offset * 2f, 1f) * cameraTuning.mouseLookAhead;
         }
 
-        void OnMatadorHit() => hitPending = isActiveAndEnabled;
+        void OnMatadorHit()
+        {
+            motor.OnDashHit();
+            hitPending = isActiveAndEnabled;
+        }
 
         void TickHit()
         {
@@ -183,8 +187,7 @@ namespace BullFighting
                 hitAge = 0f;
                 if (hitTuning.hitStopSeconds > 0f)
                 {
-                    previousTimeScale ??= Time.timeScale;
-                    Time.timeScale = 0f;
+                    PauseTime();
                 }
             }
             else
@@ -192,6 +195,12 @@ namespace BullFighting
                 hitAge += Time.unscaledDeltaTime;
             }
             if (!hitTuning || hitAge >= hitTuning.hitStopSeconds) ResumeTime();
+        }
+
+        void PauseTime()
+        {
+            previousTimeScale ??= Time.timeScale;
+            Time.timeScale = 0f;
         }
 
         void ResumeTime()
@@ -284,6 +293,11 @@ namespace BullFighting
         void LateUpdate()
         {
             if (motor == null) return;
+            if (motor.GameOver)
+            {
+                PauseTime();
+                return;
+            }
             TickHit();
             FollowBull(false);
             AnimateWalk();
@@ -310,10 +324,53 @@ namespace BullFighting
             }
         }
 
+        GUIStyle rageLabel, gameOverLabel;
+
+        static void Fill(Rect rect, Color color)
+        {
+            var previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        void DrawRage()
+        {
+            rageLabel ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold,
+                fontSize = 13, normal = { textColor = Color.white }
+            };
+            float capacity = motor.tuning.maxRage;
+            float fraction = Mathf.Clamp01(motor.Rage / capacity);
+            float height = Mathf.Min(340f, Screen.height * 0.48f);
+            float x = Screen.width - 60f;
+            float y = (Screen.height - height) * 0.5f;
+            var accent = Color.Lerp(new Color(1f, 0.69f, 0.12f), new Color(1f, 0.12f, 0.08f), fraction);
+            Fill(new Rect(x - 44, y - 30, 88, height + 60), new Color(0.07f, 0.04f, 0.04f, 0.9f));
+            GUI.Label(new Rect(x - 44, y - 27, 88, 24), "RAGE", rageLabel);
+            Fill(new Rect(x - 12, y, 24, height), new Color(0.31f, 0.19f, 0.18f));
+            Fill(new Rect(x - 12, y + height * (1 - fraction), 24, height * fraction), accent);
+            for (int i = 1; i < 10; i++)
+                Fill(new Rect(x - 12, y + height * i / 10, 24, 1), new Color(0, 0, 0, 0.48f));
+            GUI.Label(new Rect(x - 44, y + height + 3, 88, 24),
+                $"{Mathf.FloorToInt(Mathf.Min(motor.Rage, capacity))} / {capacity:0.##}", rageLabel);
+        }
+
         void OnGUI()
         {
             if (motor == null) return;
-            string opponent = matador ? $"Rage {motor.Rage}   |   Matador HP {matador.Health}" : "Practice Dummy";
+            if (motor.GameOver)
+            {
+                Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.07f, 0.01f, 0, 0.72f));
+                DrawRage();
+                gameOverLabel ??= new GUIStyle(rageLabel) { fontSize = 36 };
+                GUI.Label(new Rect(0, Screen.height * 0.5f - 46, Screen.width, 54), "GAME OVER", gameOverLabel);
+                GUI.Label(new Rect(0, Screen.height * 0.5f + 10, Screen.width, 28), "RAGE FULL   /   Press R to restart", rageLabel);
+                return;
+            }
+            DrawRage();
+            string opponent = matador ? $"Matador HP {matador.Health}" : "Practice Dummy";
             GUI.Box(new Rect(18f, 14f, Mathf.Min(670f, Screen.width - 36f), 54f),
                 $"BULL / {motor.mode.ToString().ToUpperInvariant()}   |   Speed {motor.Speed:0.0} m/s   |   {opponent}{(motor.Provoked ? "   |   TAUNT" : motor.Dashing ? "   |   DASH" : "")}\nF1: tuning   |   Cursor / WASD / arrows: steer   |   Space: dash   |   R: reset");
             panel.height = Mathf.Clamp(Screen.height - panel.y - 10f, 100f, 610f);
@@ -334,9 +391,9 @@ namespace BullFighting
             motor.controlsEnabled = GUILayout.Toggle(motor.controlsEnabled, "Auto-charge + steering (OFF = coast)");
             GUILayout.Label($"Mouse: move cursor to steer.\nKeyboard: steer with WASD / arrows.\nSpace: dash straight for {settings.dashSeconds:0.##} s.");
             Slider("Acceleration", ref settings.acceleration, 5f, 40f);
-            Slider("Maximum speed", ref settings.maxSpeed, 4f, 22f);
+            Slider("Base maximum speed", ref settings.maxSpeed, 4f, 22f);
             Slider("Dash speed multiplier", ref settings.dashSpeedMultiplier, 0.5f, 5f);
-            GUILayout.Label($"Dash: {settings.maxSpeed:0.##} x {settings.dashSpeedMultiplier:0.##} = {settings.DashSpeed:0.##} m/s");
+            GUILayout.Label($"Current limit: {motor.MaxSpeed:0.##} m/s   Dash: {motor.DashSpeed:0.##} m/s");
             Slider("Turn acceleration", ref settings.turnAcceleration, 2f, 30f);
             Slider("Angular friction", ref settings.angularFriction, 0.5f, 10f);
             Slider("Forward friction", ref settings.forwardFriction, 0.1f, 4f);

@@ -32,7 +32,20 @@ namespace BullFighting
         Vector3 dashDirection;
         Transform tauntTarget;
         int pendingRage;
-        public int Rage { get; private set; }
+        Vector3 lastPosition;
+        double rage;
+        public float Rage => (float)rage;
+        public bool GameOver => Rage >= tuning.maxRage;
+        public float MaxSpeed => Mathf.Lerp(Mathf.Min(tuning.maxSpeed, tuning.maxRageSpeed),
+            tuning.maxRageSpeed, Mathf.InverseLerp(tuning.startingRage, tuning.maxRage, Rage));
+        public float DashSpeed => Mathf.Min(MaxSpeed * tuning.dashSpeedMultiplier, tuning.maxRageSpeed);
+
+        void AddRage(float amount)
+        {
+            rage = System.Math.Clamp(rage + amount, 0d, tuning.maxRage);
+        }
+
+        public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
         public bool Provoked => tauntTarget != null;
         public Vector3 AimDirection { get; private set; }
         Rigidbody body;
@@ -51,7 +64,7 @@ namespace BullFighting
 
         void Update()
         {
-            if (Provoked) return;
+            if (GameOver || Provoked) return;
             AimDirection = Vector3.zero;
             if (Dashing || Circling || !controlsEnabled || !focused) return;
             var keyboard = Keyboard.current;
@@ -59,6 +72,7 @@ namespace BullFighting
             {
                 dashDirection = body.rotation * Vector3.forward;
                 dashRemaining = tuning.dashSeconds;
+                AddRage(tuning.ragePerDash);
                 return;
             }
             if (mode == ControlMode.Mouse)
@@ -89,6 +103,16 @@ namespace BullFighting
         void FixedUpdate()
         {
             float dt = Time.fixedDeltaTime;
+            // Measure the completed physics step so pushing against a wall doesn't count.
+            if ((body.position - lastPosition).sqrMagnitude > 0.0001f * dt * dt)
+                AddRage(tuning.ragePerMovingSecond * dt);
+            lastPosition = body.position;
+            if (GameOver)
+            {
+                body.linearVelocity = body.angularVelocity = Vector3.zero;
+                DashStep = false;
+                return;
+            }
             DashStep = Dashing;
             if (Circling)
             {
@@ -102,12 +126,12 @@ namespace BullFighting
                 AimDirection = direction.normalized;
                 body.angularVelocity = Vector3.zero;
                 if (AimDirection != Vector3.zero) body.MoveRotation(Quaternion.LookRotation(AimDirection));
-                commandedVelocity = Vector3.ClampMagnitude(direction / dt, tuning.maxSpeed);
+                commandedVelocity = Vector3.ClampMagnitude(direction / dt, MaxSpeed);
             }
             else if (Dashing)
             {
                 body.angularVelocity = Vector3.zero;
-                commandedVelocity = dashDirection * tuning.DashSpeed;
+                commandedVelocity = dashDirection * DashSpeed;
                 dashRemaining -= dt;
                 if (dashRemaining < 0.00001f) dashRemaining = 0f;
             }
@@ -155,7 +179,7 @@ namespace BullFighting
             {
                 float error = Vector3.SignedAngle(forward, AimDirection, Vector3.up) * Mathf.Deg2Rad;
                 // Turning becomes heavier at speed; angular velocity survives direction changes.
-                float speedPenalty = Mathf.Lerp(1f, tuning.steeringAtMaxSpeed, Mathf.Clamp01(Speed / tuning.maxSpeed));
+                float speedPenalty = Mathf.Lerp(1f, tuning.steeringAtMaxSpeed, Mathf.Clamp01(Speed / MaxSpeed));
                 angularSpeed += Mathf.Clamp(error * 2f, -1f, 1f) * tuning.turnAcceleration * speedPenalty * dt;
             }
             angularSpeed *= Mathf.Exp(-tuning.angularFriction * dt);
@@ -177,8 +201,9 @@ namespace BullFighting
             Vector3 right = body.rotation * Vector3.right;
             float forwardSpeed = Vector3.Dot(velocity, forward) * Mathf.Exp(-tuning.forwardFriction * dt);
             float sideSpeed = Vector3.Dot(velocity, right) * Mathf.Exp(-tuning.lateralFriction * dt);
-            if (controlsEnabled && focused) forwardSpeed += tuning.acceleration * dt;
-            return Vector3.ClampMagnitude(forward * forwardSpeed + right * sideSpeed, tuning.maxSpeed);
+            // Keep the same acceleration curve relative to the cap despite forward friction.
+            if (controlsEnabled && focused) forwardSpeed += tuning.acceleration * (MaxSpeed / tuning.maxSpeed) * dt;
+            return Vector3.ClampMagnitude(forward * forwardSpeed + right * sideSpeed, MaxSpeed);
         }
 
         void OnCollisionEnter(Collision collision) => TryStartRecoil(collision);
@@ -193,7 +218,7 @@ namespace BullFighting
                 EndTaunt();
                 dashRemaining = 0f;
                 float speed = Mathf.Max(tuning.minimumReboundSpeed, commandedVelocity.magnitude * tuning.reboundRatio);
-                recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, tuning.maxSpeed);
+                recoilVelocity = -commandedVelocity.normalized * Mathf.Min(speed, MaxSpeed);
                 recoilDuration = recoilRemaining = tuning.recoilSeconds;
                 return;
             }
@@ -209,7 +234,7 @@ namespace BullFighting
         public void EndTaunt()
         {
             if (!Provoked) return;
-            Rage += pendingRage;
+            AddRage(pendingRage);
             pendingRage = 0;
             tauntTarget = null;
             AimDirection = Vector3.zero;
@@ -218,7 +243,8 @@ namespace BullFighting
         public void ResetBull()
         {
             tauntTarget = null;
-            pendingRage = Rage = 0;
+            pendingRage = 0;
+            rage = Mathf.Min(tuning.startingRage, tuning.maxRage);
             lap = null;
             DashStep = false;
             dashRemaining = 0f;
@@ -226,6 +252,7 @@ namespace BullFighting
             commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
             body.position = new Vector3(-6f, 0.7f, 0f);
+            lastPosition = body.position;
             body.rotation = Quaternion.Euler(0f, 90f, 0f);
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;

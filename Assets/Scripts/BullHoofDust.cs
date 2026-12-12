@@ -43,7 +43,7 @@ namespace BullFighting
             distanceToStep -= speed * dt;
             if (distanceToStep > 0f) return;
 
-            float ratio = speed / Mathf.Max(0.1f, motor.tuning.maxSpeed);
+            float ratio = speed / Mathf.Max(0.1f, motor.MaxSpeed);
             var system = motor.Dashing || ratio >= 0.8f ? strong : ratio >= 0.3f ? medium : weak;
             int count = Mathf.RoundToInt(system.emission.GetBurst(0).count.constantMax);
             for (int i = 0; i < 2; i++)

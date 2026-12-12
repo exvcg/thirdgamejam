@@ -19,6 +19,7 @@ namespace BullFighting
         public Rect panelRect;
         public bool panelVisible;
         public Camera viewCamera;
+        internal bool ShoulderView { get; set; }
         public Transform head;
 
         internal Vector3 Position => body.position;
@@ -83,6 +84,12 @@ namespace BullFighting
 
         public void OnDashHit() => AddRage(-tuning.rageReductionPerHit);
         public bool Provoked => tauntTarget != null;
+        Vector3 capeDirection;
+        Vector3 capeOwner;
+        internal bool RushingCape => capeDirection != Vector3.zero;
+        internal bool CanCounter => RushingCape &&
+            Vector3.ProjectOnPlane(capeOwner - Position, Vector3.up).sqrMagnitude <= 1f;
+        internal bool AtDashSpeed => Speed >= NextDashDistance / Mathf.Max(Time.fixedDeltaTime, tuning.dashSeconds);
         public bool Slowed => !Provoked && Time.fixedTime < slowedUntil;
         public Vector3 AimDirection { get; private set; }
         public Vector3 HeadDirection => AimDirection != Vector3.zero ? AimDirection : transform.forward;
@@ -117,6 +124,7 @@ namespace BullFighting
                 return;
             }
             if (Recoiling || !controlsEnabled || !focused) return;
+            if (RushingCape && !CanCounter) return;
             if (!Dashing && keyboard != null && keyboard.spaceKey.wasPressedThisFrame && Time.time >= nextDashTime)
             {
                 nextDashTime = Time.time + DashCooldownSeconds;
@@ -127,6 +135,7 @@ namespace BullFighting
                 // Sample once so consecutive boosts cannot compound above the driving cap.
                 preDashSpeed = Mathf.Min(Speed, MaxSpeed);
                 dashSpeedFloor = preDashSpeed * 1.1f;
+                if (RushingCape) dashDirection = capeDirection;
                 launchPending = false;
                 AddRage(tuning.ragePerDash);
             }
@@ -141,6 +150,12 @@ namespace BullFighting
                 if (mouse == null || viewCamera == null) return;
                 var cursor = mouse.position.ReadValue();
                 if (panelVisible && panelRect.Contains(new Vector2(cursor.x, Screen.height - cursor.y))) return;
+                if (ShoulderView)
+                {
+                    float x = viewCamera.ScreenToViewportPoint(cursor).x * 2f - 1f;
+                    SteerRelative(Mathf.Sign(x) * Mathf.InverseLerp(0.06f, 1f, Mathf.Abs(x)));
+                    return;
+                }
                 var ray = viewCamera.ScreenPointToRay(cursor);
                 var origin = head ? head.position : transform.position;
                 if (new Plane(Vector3.up, origin).Raycast(ray, out float distance))
@@ -155,10 +170,20 @@ namespace BullFighting
             {
                 float x = (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed ? 1 : 0)
                     - (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed ? 1 : 0);
+                if (ShoulderView)
+                {
+                    SteerRelative(x);
+                    return;
+                }
                 float z = (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed ? 1 : 0)
                     - (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed ? 1 : 0);
                 AimDirection = new Vector3(x, 0f, z).normalized;
             }
+        }
+
+        void SteerRelative(float turn)
+        {
+            AimDirection = turn == 0f ? Vector3.zero : Quaternion.AngleAxis(turn * 45f, Vector3.up) * Forward;
         }
 
         void FixedUpdate()
@@ -189,6 +214,14 @@ namespace BullFighting
                 body.angularVelocity = Vector3.zero;
                 body.linearVelocity = Forward * returnSpeed;
                 displacement = Vector3.zero;
+            }
+            if (RushingCape)
+            {
+                AimDirection = capeDirection;
+                body.angularVelocity = Vector3.zero;
+                body.MoveRotation(Quaternion.LookRotation(capeDirection));
+                commandedVelocity = body.linearVelocity = capeDirection * Mathf.Max(32f, MaxSpeed);
+                return;
             }
             if (Provoked)
             {
@@ -276,8 +309,12 @@ namespace BullFighting
             body.linearVelocity = body.angularVelocity = Vector3.zero;
         }
 
-        internal void BeginCircle(float lapSeconds)
+        internal void BeginCircle(float lapSeconds) => BeginCircle(lapSeconds, dashDirection);
+
+        internal void BeginCircle(float lapSeconds, Vector3 direction)
         {
+            dashDirection = direction;
+            if (!Dashing && !DashStep) preDashSpeed = Mathf.Min(Speed, MaxSpeed);
             Circling = true;
             leavingCircle = false;
             brakeHeld = launchPending = false;
@@ -452,9 +489,21 @@ namespace BullFighting
 
         public void BeginTaunt(Vector3 target) => tauntTarget = target;
 
+        internal void RushCape(Vector3 owner, Vector3 target, Vector3 direction)
+        {
+            BeginTaunt(target);
+            capeOwner = owner;
+            capeDirection = direction;
+            dashRemaining = recoilRemaining = 0f;
+            DashStep = launchPending = false;
+        }
+
+        internal bool PassedCape => RushingCape && Vector3.Dot(Position - tauntTarget.Value, capeDirection) >= 0.4f;
+
         public void EndTaunt(int rageGain = 0)
         {
             if (!Provoked) return;
+            capeDirection = Vector3.zero;
             AddRage(rageGain);
             tauntTarget = null;
             AimDirection = Vector3.zero;
@@ -476,7 +525,7 @@ namespace BullFighting
             slowedSpeedMultiplier = speedMultiplier;
         }
 
-        public void ResetBull()
+        public void ResetBull(Vector3? startPosition = null)
         {
             ClearMatadorEffects();
             finalTarget = null;
@@ -490,7 +539,7 @@ namespace BullFighting
             recoilRemaining = 0f;
             commandedVelocity = Vector3.zero;
             AimDirection = Vector3.zero;
-            body.position = spawn;
+            body.position = startPosition ?? spawn;
             lastPosition = body.position;
             body.rotation = spawnRotation;
             body.linearVelocity = Vector3.zero;

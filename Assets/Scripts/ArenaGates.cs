@@ -18,15 +18,15 @@ namespace BullFighting
             return radius * Mathf.Sin(Mathf.Ceil(Mathf.Asin(1.6f / radius) / angle) * angle);
         }
 
-        public ArenaGates(BullArenaPrototype arena, float depth, float halfWidth, Material wall, Material ivory)
+        public ArenaGates(BullArenaPrototype arena, Transform root, float depth, float halfWidth, Material wall, Material ivory)
         {
             this.arena = arena;
             width = halfWidth;
             gold = arena.Material("Brass", new Color32(237, 166, 57, 255));
             iron = arena.Material("Wrought iron", new Color32(39, 29, 41, 255));
             timber = arena.Material("Lacquer", new Color32(139, 29, 28, 255));
-            var north = Group("Puerta del matador", arena.transform, Vector3.forward * depth);
-            south = Group("Bull gate", arena.transform, Vector3.back * depth);
+            var north = Group("Puerta del matador", root, Vector3.forward * depth);
+            south = Group("Bull gate", root, Vector3.back * depth);
             Box(north, iron, 0f, 1.46f, 1.55f, 2f * width, 3.1f, 0.16f);
             Box(north, iron, 0f, -0.08f, 0.73f, 2f * width, 0.1f, 1.65f);
             Box(north, wall, 0f, 3.08f, 0.61f, 2f * width + 1.2f, 0.46f, 2.05f);

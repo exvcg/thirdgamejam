@@ -12,7 +12,7 @@ namespace BullFighting
         [Range(4, 22)] public float maxSpeed = 13f;
         [Range(0.1f, 4)] public float forwardFriction = 0.8f;
         [Range(0.2f, 12)] public float lateralFriction = 2.5f;
-        [Min(0.02f)] public float dashSeconds = 0.18f;
+        [Min(0.02f)] public float dashSeconds = 0.26f;
         [Min(0.1f)] public float baseDashDistance = 5f;
         [Min(0.1f)] public float maxDashDistance = 6.5f;
         [Min(1f)] public float maxDashDistanceRage = 250f;
@@ -36,8 +36,8 @@ namespace BullFighting
         [Min(0)] public float mouseDeadZone = 0.4f;
 
         [Header("Wall impact")]
-        [Range(0, 1)] public float reboundRatio = 0.325f;
-        [Min(0)] public float minimumReboundSpeed = 1.5f;
+        [Range(0, 1)] public float reboundRatio = 0.65f;
+        [Min(0)] public float minimumReboundSpeed = 3f;
         [Range(0, 5)] public float recoilSeconds = 1.5f;
     }
 }

@@ -18,7 +18,7 @@ MonoBehaviour:
   maxSpeed: 13
   forwardFriction: 0.8
   lateralFriction: 7.2
-  dashSeconds: 0.18
+  dashSeconds: 0.26
   baseDashDistance: 5
   maxDashDistance: 6.5
   maxDashDistanceRage: 250
@@ -36,6 +36,6 @@ MonoBehaviour:
   maxBodyBend: 24
   steeringAtMaxSpeed: 0.45
   mouseDeadZone: 0.4
-  reboundRatio: 0.325
-  minimumReboundSpeed: 1.5
+  reboundRatio: 0.65
+  minimumReboundSpeed: 3
   recoilSeconds: 1.5

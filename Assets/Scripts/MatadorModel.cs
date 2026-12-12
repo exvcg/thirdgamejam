@@ -128,6 +128,30 @@ namespace BullFighting
             DrapeCape(leap, flourish);
         }
 
+        internal void GripHorns(Transform head)
+        {
+            float strain = Mathf.Sin(Time.time * 43f);
+            Root.localRotation = Quaternion.Euler(-28f + 2f * strain, 0f, 0f);
+            Root.localPosition = new Vector3(0f, -0.11f, -0.18f);
+            for (int i = 0; i < 2; i++)
+            {
+                int side = i * 2 - 1;
+                legs[i].localRotation = Quaternion.Euler(18f, 0f, side * 20f);
+                var grip = head.TransformPoint(side * .56f, .06f, .02f);
+                var reach = Root.InverseTransformPoint(grip) - arms[i].localPosition;
+                var hand = hands[i].localPosition;
+                arms[i].localRotation = Quaternion.FromToRotation(hand, reach);
+                arms[i].localScale = Vector3.one * (reach.magnitude / hand.magnitude);
+            }
+        }
+
+        internal void ReleaseHorns()
+        {
+            Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            foreach (var arm in arms) arm.localScale = Vector3.one;
+            Pose(0f, 0f);
+        }
+
         public Vector3 StrikePose(float lift, float thrust)
         {
             legs[0].localRotation = Quaternion.Euler(-25f * thrust, 0f, -24f);

@@ -17,6 +17,11 @@ MonoBehaviour:
   counterHealth: 1
   tauntInterval: 10
   tauntDuration: 2
+  basicTauntRadius: 8
+  giantScale: 2.5
+  giantClashSeconds: 0.7
+  giantRestSeconds: 4
+  giantTauntInterval: 20
   patternRecoverySeconds: 1
   hopInterval: 0.5
   stepDistance: 1
@@ -39,5 +44,5 @@ MonoBehaviour:
   zoneRadius: 4
   zoneDuration: 4
   ninjaRecoverySeconds: 4
-  shurikenSpeed: 18
+  shurikenSpeed: 23.4
   ragePerShurikenHit: 10

@@ -7,7 +7,7 @@ namespace BullFighting
     public sealed class BullArenaPrototype : MonoBehaviour
     {
         static readonly string[] CelebrationLabels = { "Return to center", "Buck in place" };
-        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Ninja", "Large", "Confuse", "Troupe", "Joker" };
+        static readonly string[] MatadorLabels = { "Basic", "Shotgun", "Ninja", "Large", "Confuse", "Troupe", "Joker", "Giant" };
         readonly List<Material> materials = new List<Material>();
         const int Segments = 120;
         internal const float StandingDepth = 2.1f;
@@ -238,6 +238,14 @@ namespace BullFighting
                 matador.Initialize(matadorTuning ? matadorTuning : fallbackMatadorTuning, motor, matadorModel,
                     radii, activeHitTuning, new MatadorShotgun(enemy.transform, dark, matadorColors[1]),
                     matadorColors[(int)MatadorEnemy.Variant.Confuse], zone);
+                var zoneMaterial = new Material(Resources.Load<Shader>("BasicTauntZone"));
+                materials.Add(zoneMaterial);
+                var tauntZone = Shape("Basic taunt zone", PrimitiveType.Quad, enemy.transform,
+                    Vector3.down * 0.9f, Vector3.one, zoneMaterial);
+                tauntZone.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                tauntZone.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tauntZone.SetActive(false);
+                matador.TauntZone = tauntZone;
                 matador.ConfigureNinja(this, matadorColors[(int)MatadorEnemy.Variant.Ninja], red, ivory, torso, hindquarters);
                 matador.ConfigureTroupe(this, dashFocus, matadorColors[(int)MatadorEnemy.Variant.Troupe]);
                 matador.Hit += OnMatadorHit;
@@ -530,6 +538,8 @@ namespace BullFighting
                     StartTest(MatadorEnemy.Variant.Troupe);
                 else if (keyboard.digit7Key.wasPressedThisFrame || keyboard.numpad7Key.wasPressedThisFrame)
                     StartTest(MatadorEnemy.Variant.Joker);
+                else if (keyboard.digit8Key.wasPressedThisFrame || keyboard.numpad8Key.wasPressedThisFrame)
+                    StartTest(MatadorEnemy.Variant.Giant);
             }
             if (entrance != null)
             {
@@ -725,7 +735,7 @@ namespace BullFighting
             if (!variant.HasValue) return;
             var settings = Stage && Stage.tuning ? Stage.tuning : matadorTuning;
             matador.Spawn(variant.Value, atGate, settings ? settings : fallbackMatadorTuning);
-            matadorBody.sharedMaterial = matadorColors[(int)selectedMatador.Value];
+            matadorBody.sharedMaterial = variant == MatadorEnemy.Variant.Giant ? red : matadorColors[(int)variant.Value];
             matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
@@ -810,7 +820,7 @@ namespace BullFighting
             headYaw = motor.ShoulderView
                 ? Mathf.Lerp(headYaw, Mathf.Clamp(yaw, -12f, 12f), 1f - Mathf.Exp(-9f * Time.deltaTime))
                 : Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
-            if (motor.Celebrating) motor.head.localRotation = Quaternion.identity;
+            if (motor.Celebrating || motor.HornsHeld) motor.head.localRotation = Quaternion.identity;
             else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
             bool charging = !motor.Recoiling && (motor.Dashing || motor.DashStep ||
                 ((motor.RushingCape || motor.RageFull) && motor.Speed > 1f));
@@ -879,6 +889,12 @@ namespace BullFighting
             float rock = 0f;
             Vector3 offset = Vector3.up * (0.95f * liftOff);
             Quaternion pose = Quaternion.Euler(-12f * Mathf.Sin(2f * Mathf.PI * jump), 0f, 0f);
+            if (motor.HornsHeld)
+            {
+                float strain = Mathf.Sin(Time.time * 43f);
+                offset = new Vector3(0f, -0.06f, 0.045f * strain);
+                pose = Quaternion.Euler(-5f + 2f * strain, 0f, 2f * strain);
+            }
             if (motor.Bucking)
             {
                 // Positive rock lifts the left shoulder and turns the muzzle left.
@@ -1168,8 +1184,10 @@ namespace BullFighting
                     ? $"Troupe x{matador.MembersLeft}" : matador.Kind == MatadorEnemy.Variant.Ninja ? "Ninja" : $"{matador.Kind} HP {matador.Health}";
                 else opponent = $"{selectedMatador} defeated";
             }
+            if (matador && matador.RestRemaining > 0f) opponent += $"   BACK {matador.RestRemaining:0.0}s";
             if (Stage) opponent = $"Stage {stageIndex + 1}/{sequence.stages.Length}   |   {opponent}";
-            string bullStatus = motor.Provoked ? "   |   TAUNT" :
+            string bullStatus = motor.HornsHeld ? (motor.TurnPrimed ? "   |   TURN READY" : "   |   TURN CLOCKWISE") :
+                motor.Provoked ? "   |   TAUNT" :
                 motor.Braking ? "   |   BRAKE" : motor.Dashing ? "   |   DASH" : "";
             if (motor.ControlsLocked) bullStatus += "   |   CONTROLS LOCKED";
             if (motor.Confused) bullStatus += "   |   CONFUSED";
@@ -1184,7 +1202,7 @@ namespace BullFighting
 
         void DrawPanel(int id)
         {
-            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Ninja   4: Large   5: Confuse   6: Troupe   7: Joker");
+            GUILayout.Label("0: Shoulder   1: Basic   2: Shotgun   3: Ninja   4: Large   5: Confuse   6: Troupe   7: Joker   8: Giant");
             if (!DummyActive)
             {
                 GUILayout.Label("Matador");

@@ -211,7 +211,7 @@ namespace BullFighting
                     winding = new MatadorHoop(arena.transform, radii, hoopColor);
                     hoops.Add(winding);
                 }
-                releaseAt = Time.fixedTime + 2f;
+                releaseAt = Time.fixedTime + 1f;
                 nextSpin = Time.fixedTime + 5f;
             }
             winding.Wind(position, releaseAt - Time.fixedTime);

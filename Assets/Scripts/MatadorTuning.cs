@@ -12,7 +12,14 @@ namespace BullFighting
 
         [Header("Taunt")]
         [Min(0.1f)] public float tauntInterval = 10f;
-        [Min(0.1f)] public float tauntDuration = 3f;
+        [Min(0.1f)] public float tauntDuration = 2f;
+        [Min(0.1f)] public float basicTauntRadius = 8f;
+
+        [Header("Giant matador")]
+        [Min(1f)] public float giantScale = 2.5f;
+        [Min(0.1f)] public float giantClashSeconds = 0.7f;
+        [Min(0.1f)] public float giantRestSeconds = 4f;
+        [Min(0.1f)] public float giantTauntInterval = 20f;
 
         [Header("Pattern recovery")]
         [Min(0f)] public float patternRecoverySeconds = 1f;
@@ -49,7 +56,7 @@ namespace BullFighting
 
         [Header("Ninja matador")]
         [Min(0.1f)] public float ninjaRecoverySeconds = 4f;
-        [Min(1f)] public float shurikenSpeed = 18f;
+        [Min(1f)] public float shurikenSpeed = 23.4f;
         [Min(0)] public int ragePerShurikenHit = 10;
     }
 }

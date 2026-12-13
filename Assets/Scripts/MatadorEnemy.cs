@@ -281,7 +281,10 @@ namespace BullFighting
                 body.MovePosition(flight.Position);
                 if (flight.TryConsumeWallHit(out var point)) WallHit?.Invoke(point);
                 if (Health == 0)
-                    body.MoveRotation(Quaternion.AngleAxis(1080f * flight.Progress, flight.tumbleAxis));
+                {
+                    body.MoveRotation(flight.KnockoutRotation);
+                    model.Pose(flight.Scoop, 0f);
+                }
                 if (flight.Progress >= 1f)
                 {
                     if (Health == 0)
@@ -648,7 +651,7 @@ namespace BullFighting
             {
                 if (troupe.Gather(body.position))
                 {
-                    bull.CelebrateHit(hitSettings.lapSeconds, bull.DashDirection);
+                    bull.CelebrateHit(hitSettings.lapSeconds, bull.DashDirection, finishing: true);
                     Hit?.Invoke();
                     if (troupe.Count == 0) Health = 0;
                 }
@@ -760,9 +763,10 @@ namespace BullFighting
             hitbox.enabled = false;
             var center = transform.parent.position + Vector3.up * (BodyHeight * BodyScale);
             flight = new MatadorFlight(hitSettings, body.position, center, direction, MovementRadii,
-                BodyRadius * BodyScale, knockout: Health == 0, useFence: true, landAtCenter: IsGiant);
+                BodyRadius * BodyScale, knockout: Health == 0, useFence: true, landAtCenter: IsGiant,
+                initialRotation: body.rotation);
             if (IsGiant && Health > 0) bull.BeginBuck();
-            else bull.CelebrateHit(hitSettings.lapSeconds, direction);
+            else bull.CelebrateHit(hitSettings.lapSeconds, direction, finishing: Health == 0);
             Hit?.Invoke();
         }
     }

@@ -42,12 +42,7 @@ namespace BullFighting
         enum MatadorMode { AI, PracticeDummy }
         [SerializeField, Tooltip("Select before entering Play Mode.")] MatadorMode matadorMode = MatadorMode.AI;
         [SerializeField] MatadorTuning matadorTuning;
-        [SerializeField] Texture2D lobbyArtwork;
         [SerializeField] bool playEntrance = true;
-        bool inLobby;
-        bool lobbyShown;
-        Font lobbyFont;
-        GUIStyle startStyle;
         [SerializeField] MatadorSequence sequence;
         int stageIndex = -1;
         MatadorDefinition Stage => sequence && stageIndex >= 0 && stageIndex < sequence.stages.Length
@@ -305,9 +300,7 @@ namespace BullFighting
             if (duel)
             {
                 StartStage(sequence ? sequence.FindStage(0) : -1, true);
-                inLobby = entrance != null && lobbyArtwork != null;
-                if (inLobby)
-                    lobbyFont = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Arial" }, 84);
+                if (entrance != null) BeginEntryField();
             }
         }
 
@@ -506,7 +499,7 @@ namespace BullFighting
             var cameraFocus = target + Vector3.ClampMagnitude(focusOffset, limit);
             var rotation = Quaternion.Euler(cameraTuning.pitch, 0f, 0f);
             if (snap || activeArena != standardArena || (!DummyActive && matador && matador.Health == 0 && (!Twins || twin.Health == 0))) framing = 0f;
-            else if (motor.Circling && !motor.RageFull)
+            else if (motor.Circling && !motor.Tossing && !motor.RageFull)
                 framing = Mathf.MoveTowards(framing, 1f - 0.4f * motor.TurnProgress, Time.deltaTime * 8f);
             else if (motor.Bucking || motor.RageFull) framing = Mathf.MoveTowards(framing, 1f, Time.deltaTime * 8f);
             else framing = Mathf.MoveTowards(framing, 0f, Time.deltaTime * 2f);
@@ -532,9 +525,9 @@ namespace BullFighting
             if (entryField)
             {
                 // Frame both chalk guides on entry, retaining the gameplay dash zoom.
-                float fit = Mathf.Max(10.3f, 11.9f / arenaCamera.aspect);
+                float fit = Mathf.Max(12.8f, 12f / arenaCamera.aspect);
                 size *= fit / cameraTuning.orthographicSize;
-                var center = entryField.position + Vector3.up * 0.9f;
+                var center = entryField.position + new Vector3(0,0.9f,2.6f);
                 cameraFocus = Vector3.Lerp(center, cameraFocus, Mathf.Clamp01(1f - size / fit));
             }
             arenaCamera.orthographicSize = size;
@@ -551,7 +544,7 @@ namespace BullFighting
         void Update()
         {
             if (motor == null) return;
-            if (inLobby || entryField) return;
+            if (entryField) return;
             var keyboard = Keyboard.current;
             if (entrance != null)
             {
@@ -652,7 +645,6 @@ namespace BullFighting
         {
             if (entrance == null) return;
             ResetAudio();
-            inLobby = false;
             entrance.Dispose();
             entrance = null;
             if (motor) motor.enabled = true;
@@ -763,36 +755,10 @@ namespace BullFighting
             matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
-        static bool StartRequested()
-        {
-            var mouse = Mouse.current;
-            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
-                mouse.middleButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame ||
-                mouse.backButton.wasPressedThisFrame || mouse.scroll.ReadValue() != Vector2.zero)) return true;
-            if (Keyboard.current?.anyKey.wasPressedThisFrame == true ||
-                Touchscreen.current?.primaryTouch.press.wasPressedThisFrame == true ||
-                Pen.current?.tip.wasPressedThisFrame == true) return true;
-            foreach (var pad in Gamepad.all)
-            {
-                // Stick directions also expose buttons. Only a fresh press starts the entrance.
-                foreach (var control in pad.allControls)
-                    if (control is UnityEngine.InputSystem.Controls.ButtonControl button && button.wasPressedThisFrame)
-                        return true;
-            }
-            return false;
-        }
-
         void LateUpdate()
         {
             if (motor == null) return;
             // The stage entrance stays at frame zero through the gate transition.
-            if (inLobby)
-            {
-                if (!lobbyShown || !StartRequested()) return;
-                inLobby = false;
-                BeginEntryField();
-                return;
-            }
             if (entryField)
             {
                 TickEntryField(Time.unscaledDeltaTime);
@@ -873,8 +839,11 @@ namespace BullFighting
             headYaw = motor.ShoulderView
                 ? Mathf.Lerp(headYaw, Mathf.Clamp(yaw, -12f, 12f), 1f - Mathf.Exp(-9f * Time.deltaTime))
                 : Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
-            if (motor.Celebrating || motor.HornsHeld) motor.head.localRotation = Quaternion.identity;
-            else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
+            if (!motor.Tossing)
+            {
+                if (motor.Celebrating || motor.HornsHeld) motor.head.localRotation = Quaternion.identity;
+                else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
+            }
             bool charging = !motor.Recoiling && (motor.Dashing || motor.DashStep ||
                 ((motor.RushingCape || motor.RageFull) && motor.Speed > 1f));
             float windStrength = motor.RushingCape ? BullMotor.CapeRushScale : 1f;
@@ -934,7 +903,22 @@ namespace BullFighting
                 offset = new Vector3(0f, -0.06f, 0.045f * strain);
                 pose = Quaternion.Euler(-5f + 2f * strain, 0f, 2f * strain);
             }
-            if (motor.Bucking)
+            if (motor.Tossing)
+            {
+                float age = motor.TossAge;
+                float dip = Mathf.SmoothStep(0f, 1f, age / MatadorFlight.DipSeconds);
+                float scoop = MatadorFlight.Lift(age);
+                float settle = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(MatadorFlight.ReleaseSeconds,
+                    MatadorFlight.FollowThroughSeconds, age));
+                motor.head.localRotation = Quaternion.Euler((22f * dip - 55f * scoop) * settle, 0f, 0f);
+                // Rock around the rear hooves and thrust along the incoming dash.
+                var rearPivot = new Vector3(0f, -0.7f, -0.65f);
+                var drive = motor.transform.InverseTransformDirection(motor.DashDirection);
+                pose = Quaternion.Euler((5f * dip - 30f * scoop) * settle, 0f, 0f);
+                offset = rearPivot - pose * rearPivot + drive * ((0.30f * dip + 1.12f * scoop) * settle);
+                liftOff = scoop * settle;
+            }
+            else if (motor.Bucking)
             {
                 // Positive rock lifts the left shoulder and turns the muzzle left.
                 float wave = Mathf.Sin(3f * Mathf.PI * motor.BuckProgress);
@@ -980,12 +964,13 @@ namespace BullFighting
                 var leg = legs[i];
                 var position = leg.localPosition;
                 position.z = (i % 2 == 0 ? -0.65f : 0.65f) + stride * Mathf.Lerp(0.12f, 0.19f, run);
-                position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, liftOff);
+                float legLift = motor.Tossing && i % 2 == 0 ? 0f : liftOff;
+                position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, legLift);
                 float raisedSide = Mathf.Max(0f, -Mathf.Sign(position.x) * rock);
                 if (position.z > 0f) position.y += 0.22f * raisedSide;
                 leg.localPosition = position;
                 float braceAngle = position.z > 0f ? -26f : 12f;
-                float tuck = (i % 2 == 0 ? -28f : 28f) * liftOff;
+                float tuck = (i % 2 == 0 ? -28f : 28f) * legLift;
                 leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * drift + tuck, 0f, 16f * rock);
             }
             int pair = (int)walkPhase;
@@ -1124,41 +1109,9 @@ namespace BullFighting
             Fill(new Rect(center - 5, top + 28, 10, 9), Color.yellow);
         }
 
-        void DrawLobby()
-        {
-            if (Event.current.type != EventType.Repaint) return;
-            float scale = Mathf.Min((float)Screen.width / lobbyArtwork.width, (float)Screen.height / lobbyArtwork.height);
-            float w = lobbyArtwork.width * scale, h = lobbyArtwork.height * scale;
-            var art = new Rect((Screen.width - w) / 2, (Screen.height - h) / 2, w, h);
-            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color32(34, 13, 28, 255));
-            GUI.DrawTexture(art, lobbyArtwork);
-
-            startStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                font = lobbyFont ? lobbyFont : GUI.skin.font,
-                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-                padding = new RectOffset()
-            };
-            startStyle.fontSize = Mathf.RoundToInt(w * 0.065f);
-            var title = new Rect(art.x + w * 0.025f, art.y + h * 0.4f, w * 0.3f, h * 0.2f);
-            startStyle.normal.textColor = new Color32(50, 10, 24, 255);
-            title.y += h * 0.009f;
-            GUI.Label(title, "START", startStyle);
-            title.y -= h * 0.009f;
-            startStyle.normal.textColor = Color.Lerp(new Color32(255, 190, 75, 255), new Color32(255, 244, 200, 255),
-                0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3f));
-            GUI.Label(title, "START", startStyle);
-            lobbyShown = true;
-        }
-
         void OnGUI()
         {
             if (motor == null) return;
-            if (inLobby)
-            {
-                DrawLobby();
-                return;
-            }
             if (entryField)
             {
                 DrawEntryField();
@@ -1796,7 +1749,6 @@ namespace BullFighting
         void OnDestroy()
         {
             sound?.Dispose();
-            if (lobbyFont) Destroy(lobbyFont);
             dust?.Dispose();
             faceEffects?.Dispose();
             rageVignette?.Dispose();

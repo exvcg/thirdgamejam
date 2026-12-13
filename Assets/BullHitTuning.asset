@@ -20,5 +20,6 @@ MonoBehaviour:
   flightSeconds: 1.2
   flightHeight: 4.5
   landingDistance: 7
-  knockoutHeight: 30
+  knockoutDistance: 28
+  knockoutHeight: 12
   lapSeconds: 3

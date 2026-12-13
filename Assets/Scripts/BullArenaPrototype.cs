@@ -42,12 +42,7 @@ namespace BullFighting
         enum MatadorMode { AI, PracticeDummy }
         [SerializeField, Tooltip("Select before entering Play Mode.")] MatadorMode matadorMode = MatadorMode.AI;
         [SerializeField] MatadorTuning matadorTuning;
-        [SerializeField] Texture2D lobbyArtwork;
         [SerializeField] bool playEntrance = true;
-        bool inLobby;
-        bool lobbyShown;
-        Font lobbyFont;
-        GUIStyle startStyle;
         [SerializeField] MatadorSequence sequence;
         int stageIndex = -1;
         MatadorDefinition Stage => sequence && stageIndex >= 0 && stageIndex < sequence.stages.Length
@@ -305,9 +300,7 @@ namespace BullFighting
             if (duel)
             {
                 StartStage(sequence ? sequence.FindStage(0) : -1, true);
-                inLobby = entrance != null && lobbyArtwork != null;
-                if (inLobby)
-                    lobbyFont = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "Arial" }, 84);
+                if (entrance != null) BeginEntryField();
             }
         }
 
@@ -532,9 +525,9 @@ namespace BullFighting
             if (entryField)
             {
                 // Frame both chalk guides on entry, retaining the gameplay dash zoom.
-                float fit = Mathf.Max(10.3f, 11.9f / arenaCamera.aspect);
+                float fit = Mathf.Max(12.8f, 12f / arenaCamera.aspect);
                 size *= fit / cameraTuning.orthographicSize;
-                var center = entryField.position + Vector3.up * 0.9f;
+                var center = entryField.position + new Vector3(0,0.9f,2.6f);
                 cameraFocus = Vector3.Lerp(center, cameraFocus, Mathf.Clamp01(1f - size / fit));
             }
             arenaCamera.orthographicSize = size;
@@ -551,7 +544,7 @@ namespace BullFighting
         void Update()
         {
             if (motor == null) return;
-            if (inLobby || entryField) return;
+            if (entryField) return;
             var keyboard = Keyboard.current;
             if (entrance != null)
             {
@@ -647,7 +640,6 @@ namespace BullFighting
         {
             if (entrance == null) return;
             ResetAudio();
-            inLobby = false;
             entrance.Dispose();
             entrance = null;
             if (motor) motor.enabled = true;
@@ -758,36 +750,10 @@ namespace BullFighting
             matador.gameObject.name = $"{selectedMatador} Matador";
         }
 
-        static bool StartRequested()
-        {
-            var mouse = Mouse.current;
-            if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame ||
-                mouse.middleButton.wasPressedThisFrame || mouse.forwardButton.wasPressedThisFrame ||
-                mouse.backButton.wasPressedThisFrame || mouse.scroll.ReadValue() != Vector2.zero)) return true;
-            if (Keyboard.current?.anyKey.wasPressedThisFrame == true ||
-                Touchscreen.current?.primaryTouch.press.wasPressedThisFrame == true ||
-                Pen.current?.tip.wasPressedThisFrame == true) return true;
-            foreach (var pad in Gamepad.all)
-            {
-                // Stick directions also expose buttons. Only a fresh press starts the entrance.
-                foreach (var control in pad.allControls)
-                    if (control is UnityEngine.InputSystem.Controls.ButtonControl button && button.wasPressedThisFrame)
-                        return true;
-            }
-            return false;
-        }
-
         void LateUpdate()
         {
             if (motor == null) return;
             // The stage entrance stays at frame zero through the gate transition.
-            if (inLobby)
-            {
-                if (!lobbyShown || !StartRequested()) return;
-                inLobby = false;
-                BeginEntryField();
-                return;
-            }
             if (entryField)
             {
                 TickEntryField(Time.unscaledDeltaTime);
@@ -1119,41 +1085,9 @@ namespace BullFighting
             Fill(new Rect(center - 5, top + 28, 10, 9), Color.yellow);
         }
 
-        void DrawLobby()
-        {
-            if (Event.current.type != EventType.Repaint) return;
-            float scale = Mathf.Min((float)Screen.width / lobbyArtwork.width, (float)Screen.height / lobbyArtwork.height);
-            float w = lobbyArtwork.width * scale, h = lobbyArtwork.height * scale;
-            var art = new Rect((Screen.width - w) / 2, (Screen.height - h) / 2, w, h);
-            Fill(new Rect(0, 0, Screen.width, Screen.height), new Color32(34, 13, 28, 255));
-            GUI.DrawTexture(art, lobbyArtwork);
-
-            startStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                font = lobbyFont ? lobbyFont : GUI.skin.font,
-                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-                padding = new RectOffset()
-            };
-            startStyle.fontSize = Mathf.RoundToInt(w * 0.065f);
-            var title = new Rect(art.x + w * 0.025f, art.y + h * 0.4f, w * 0.3f, h * 0.2f);
-            startStyle.normal.textColor = new Color32(50, 10, 24, 255);
-            title.y += h * 0.009f;
-            GUI.Label(title, "START", startStyle);
-            title.y -= h * 0.009f;
-            startStyle.normal.textColor = Color.Lerp(new Color32(255, 190, 75, 255), new Color32(255, 244, 200, 255),
-                0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3f));
-            GUI.Label(title, "START", startStyle);
-            lobbyShown = true;
-        }
-
         void OnGUI()
         {
             if (motor == null) return;
-            if (inLobby)
-            {
-                DrawLobby();
-                return;
-            }
             if (entryField)
             {
                 DrawEntryField();
@@ -1791,7 +1725,6 @@ namespace BullFighting
         void OnDestroy()
         {
             sound?.Dispose();
-            if (lobbyFont) Destroy(lobbyFont);
             dust?.Dispose();
             faceEffects?.Dispose();
             rageVignette?.Dispose();

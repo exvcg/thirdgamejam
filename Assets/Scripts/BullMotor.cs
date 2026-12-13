@@ -383,9 +383,12 @@ namespace BullFighting
                 commandedVelocity = StepDrive(forward, dt);
                 if (DashStep)
                 {
-                    // Without steering, dash straight ahead even if wall recoil is still carrying us backward.
-                    dashDirection = AimDirection != Vector3.zero && commandedVelocity.sqrMagnitude > 0.0001f
-                        ? commandedVelocity.normalized : forward;
+                    // Residual recoil can outlast the input lock. Follow the visible head, not the slide.
+                    if (Vector3.Dot(body.linearVelocity, forward) < 0f)
+                        dashDirection = head ? Vector3.ProjectOnPlane(head.forward, Vector3.up).normalized : forward;
+                    else
+                        dashDirection = AimDirection != Vector3.zero && commandedVelocity.sqrMagnitude > 0.0001f
+                            ? commandedVelocity.normalized : forward;
                     commandedVelocity = dashDirection * Mathf.Max(StepDash(dt), dashSpeedFloor);
                 }
                 // Only spend distance actually travelled, and stop turning if drive reverses.

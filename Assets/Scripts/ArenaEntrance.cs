@@ -27,12 +27,12 @@ namespace BullFighting
         readonly EntranceBanners banners;
         readonly GameObject tunnel;
         readonly ArenaAudio sound;
-        readonly bool walkBull;
+        readonly bool walkBull, giant;
         float time;
 
         public ArenaEntrance(ArenaGates gates, Camera camera, BullCameraTuning tuning, Vector2 radii,
             MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs,
-            BullHoofDust dust, ArenaAudio sound, bool walkBull, MatadorModel twin = null)
+            BullHoofDust dust, ArenaAudio sound, bool walkBull, bool giant, MatadorModel twin = null)
         {
             this.gates = gates;
             this.camera = camera;
@@ -51,6 +51,7 @@ namespace BullFighting
             originalFov = camera.fieldOfView;
             banners = new EntranceBanners(camera);
             this.walkBull = walkBull;
+            this.giant = giant;
             if (walkBull) tunnel = gates.OpenTunnel();
             matador.Cape.SetActive(true);
             twin?.Cape.SetActive(true);
@@ -110,16 +111,8 @@ namespace BullFighting
             float land = Mathf.InverseLerp(1.02f, 1.21f, time);
             float flourish = Ease(0.72f, 1.22f, time) * (0.94f + 0.06f * Mathf.Sin(time * 7f));
             var position = new Vector3(0f, 0.83f * arc - 0.09f * Mathf.Sin(land * Mathf.PI), 3.4f * (1f - leap));
-            // The giant's combat root stays on the inner oval. Stage the reveal at the gate
-            // before the camera cuts to the arena-wide view.
             float scale = matador.Root.parent.localScale.y;
-            var start = matador.Root.parent.localPosition;
-            bool innerStart = Mathf.Abs(start.z - (radii.y - 2.5f)) > 0.01f;
-            if (innerStart)
-            {
-                position.x = -start.x / scale;
-                position.z = (radii.y - 2.5f + position.z - start.z) / scale;
-            }
+            if (giant) position.z /= scale;
             matador.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, -24f * arc, 8f * arc));
             matador.Pose(arc, flourish);
             if (twin != null)
@@ -134,7 +127,7 @@ namespace BullFighting
             camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(halfAngle) * Mathf.Max(1f, 1.72f / camera.aspect));
             var eye = new Vector3(-0.6f * frame, 2.05f - 0.42f * push, radii.y - 8f + 0.8f * push);
             var target = new Vector3(0.54f * frame, 1.38f - 0.38f * frame + 0.32f * arc, radii.y - 2.5f * frame);
-            if (innerStart)
+            if (giant)
             {
                 target.y *= scale;
                 eye.y *= scale;

@@ -596,12 +596,17 @@ namespace BullFighting
             stageIndex = index;
             selectedMatador = Stage ? Stage.variant : MatadorEnemy.Variant.Basic;
             ResetRun(keepRage: !opening && !retry, atGate: true);
-            if ((!playEntrance && !retry) || activeArena.gates == null) return;
+            if ((!playEntrance && !retry) || activeArena.gates == null)
+            {
+                StartOpeningSteps();
+                return;
+            }
             matador.PrepareEntrance();
             if (Twins) twin.enabled = false;
             motor.enabled = matador.enabled = false;
             entrance = new ArenaEntrance(activeArena.gates, arenaCamera, cameraTuning, activeArena.gates.Radii,
-                matadorModel, bullVisual, motor.head, tail, legs, dust, sound, opening, Twins ? twinModel : null);
+                matadorModel, bullVisual, motor.head, tail, legs, dust, sound, opening,
+                matador.Kind == MatadorEnemy.Variant.Giant, Twins ? twinModel : null);
         }
 
         void RestBullModel()
@@ -655,7 +660,14 @@ namespace BullFighting
                     twin.BeginFight();
                     twin.enabled = true;
                 }
+                StartOpeningSteps();
             }
+        }
+
+        void StartOpeningSteps()
+        {
+            matador.StartOpeningStep();
+            if (Twins) twin.StartOpeningStep();
         }
 
         void ResetRun(bool keepRage = false, bool atGate = false)

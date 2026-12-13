@@ -69,6 +69,7 @@ namespace BullFighting
         float patternReadyAt;
         Vector3 shotDirection;
         int hopsInPattern;
+        bool openingStep;
         public int Health { get; private set; }
         public Vector3 HeadPosition => model.Root.TransformPoint(Vector3.up * BodyHeight);
 
@@ -125,8 +126,8 @@ namespace BullFighting
             position.z = Mathf.Min(position.z, transform.parent.position.z + MovementRadii.y);
             model.SetCostume(variant);
             if (IsNinja) ninja.Show();
-            if (IsGiant) position = GuardPoint(GuardAngle(bull.Track.Center - bull.Position));
-            else if (atGate) position.z = transform.parent.position.z + arenaRadii.y - 2.5f;
+            if (atGate) position.z = transform.parent.position.z + arenaRadii.y - 2.5f;
+            else if (IsGiant) position = GuardPoint(GuardAngle(bull.Track.Center - bull.Position));
             else if (variant == Variant.Shotgun || variant == Variant.Witch)
             {
                 float side = bull.Position.x < transform.parent.position.x ? 1f : -1f;
@@ -171,6 +172,14 @@ namespace BullFighting
             StartHopping(body.position);
         }
 
+        internal void StartOpeningStep()
+        {
+            float side = twinSide != 0 ? twinSide : (Random.value < 0.5f ? -1f : 1f);
+            var step = new Vector3(side, 0f, -0.75f).normalized * (settings.stepDistance * settings.largeStepMultiplier);
+            openingStep = true;
+            BeginHop(ClampLanding(from + step) - from, true);
+        }
+
         internal Collider StandForFinalCharge()
         {
             if (IsGiant) ResetGiant();
@@ -210,6 +219,7 @@ namespace BullFighting
 
         void StartHopping(Vector3 position, bool keepPattern = false)
         {
+            openingStep = false;
             flight = null;
             flipping = false;
             hitbox.enabled = true;
@@ -226,6 +236,11 @@ namespace BullFighting
 
         void FixedUpdate()
         {
+            if (openingStep)
+            {
+                if (MoveInArc(HopDuration, settings.hopHeight) >= 1f) openingStep = false;
+                return;
+            }
             if (IsGiant && flight == null && !bull.RageFull)
             {
                 TickGiant();
@@ -487,15 +502,16 @@ namespace BullFighting
             moveStarted = Time.fixedTime;
             from = body.position;
             flipAxis = axis;
-            to = from + displacement;
-            to.y = spawn.y;
-            var offset = to - transform.parent.position;
+            to = ClampLanding(from + displacement);
+        }
+
+        Vector3 ClampLanding(Vector3 position)
+        {
+            var offset = position - transform.parent.position;
             float scale = ArenaScale(offset);
-            if (scale > 1f)
-            {
-                to = transform.parent.position + offset / scale;
-                to.y = spawn.y;
-            }
+            if (scale > 1f) position = transform.parent.position + offset / scale;
+            position.y = spawn.y;
+            return position;
         }
 
         float ArenaScale(Vector3 offset)
@@ -530,12 +546,17 @@ namespace BullFighting
                     var alternative = away.normalized * distance;
                     step = IsInsideArena(from + alternative) ? alternative : Vector3.zero;
                 }
-                to = from + step;
-                if (largeStep && step.sqrMagnitude > 0f) streaks.Play(step, settings.hopInterval * 0.7f);
-                moveStarted = Time.fixedTime;
-                nextHop = moveStarted + settings.hopInterval;
+                BeginHop(step, largeStep);
             }
-            MoveInArc(settings.hopInterval * 0.7f, settings.hopHeight);
+            MoveInArc(HopDuration, settings.hopHeight);
+        }
+
+        void BeginHop(Vector3 step, bool largeStep)
+        {
+            to = from + step;
+            if (largeStep && step.sqrMagnitude > 0f) streaks.Play(step, HopDuration);
+            moveStarted = Time.fixedTime;
+            nextHop = moveStarted + settings.hopInterval;
         }
 
         void LateUpdate()
@@ -710,6 +731,7 @@ namespace BullFighting
 
         void TakeHit(Vector3 direction)
         {
+            openingStep = false;
             streaks.Stop();
             StopAiming();
             if (IsNinja)

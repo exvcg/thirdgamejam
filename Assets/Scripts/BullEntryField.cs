@@ -15,6 +15,7 @@ namespace BullFighting
         bool openRequested;
         Font titleFont;
         GUIStyle titleStyle;
+        static readonly GUIContent[] TitleLetters = { new("성"), new("난"), new("황"), new("소") };
         BoxCollider cageBarrier;
         float doorClosure;
         readonly List<(float distance, Transform root)> crateStacks = new();
@@ -136,8 +137,11 @@ namespace BullFighting
         {
             // Rise inside the closed doors before moving back over the top rail.
             var view = arenaCamera.transform;
-            var start = entryField.TransformPoint(0,0.68f,GateZ+0.16f);
-            var face = entryField.TransformPoint(0,1.09f,CageZ-1.08f);
+            const float faceZ = CageZ - 1.08f;
+            const float muzzleZ = faceZ - 0.5f;
+            float startZ = Mathf.Lerp(GateZ+0.16f,muzzleZ,0.3f);
+            var start = entryField.TransformPoint(0,1.08f,startZ);
+            var face = entryField.TransformPoint(0,1.08f,faceZ);
             var endFocus = entryField.TransformPoint(0,0.9f,2.6f);
             var end = endFocus - Quaternion.Euler(cameraTuning.pitch,0,0)*Vector3.forward*30;
             float back = t*t*t;
@@ -148,7 +152,8 @@ namespace BullFighting
             arenaCamera.orthographic = false;
             arenaCamera.nearClipPlane = 0.035f;
             float aspect = arenaCamera.aspect;
-            float halfHeight = Mathf.Lerp(Mathf.Max(0.78f,0.88f/aspect),
+            const float titleZoom = 1.43f;
+            float halfHeight = Mathf.Lerp(Mathf.Max(0.92f,0.88f/aspect)/titleZoom,
                 Mathf.Max(12.8f,12f/aspect),t*t);
             float fov = 2*Mathf.Rad2Deg*Mathf.Atan(halfHeight/aim.magnitude);
             arenaCamera.fieldOfView = fov;
@@ -656,16 +661,18 @@ namespace BullFighting
                     alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold,
                     padding = new RectOffset()
                 };
-                float size = Mathf.Min(Screen.width*0.17f,Screen.height*0.135f);
+                float size = Mathf.Min(Screen.width*0.17f,Screen.height*0.135f)*1.38f;
                 titleStyle.fontSize = Mathf.RoundToInt(size);
                 float alpha = 1f-Mathf.SmoothStep(0,1,titleTime/0.48f);
-                var rect = new Rect(0,Screen.height*0.81f-size*0.8f,Screen.width,size*1.6f);
-                titleStyle.normal.textColor = new Color(0.12f,0.01f,0.015f,alpha);
-                rect.y += size*0.055f;
-                GUI.Label(rect,"성난황소",titleStyle);
-                rect.y -= size*0.055f;
                 titleStyle.normal.textColor = new Color(245f/255f,45f/255f,36f/255f,alpha);
-                GUI.Label(rect,"성난황소",titleStyle);
+                float width = titleStyle.CalcSize(TitleLetters[0]).x;
+                float step = Mathf.Min(width*1.15f,(Screen.width-width)/(TitleLetters.Length-1));
+                var rect = new Rect(0,Screen.height*0.70f-size*0.8f,size*1.6f,size*1.6f);
+                for (int i=0; i<TitleLetters.Length; i++)
+                {
+                    rect.x = (Screen.width-rect.width)*0.5f + (i-(TitleLetters.Length-1)*0.5f)*step;
+                    GUI.Label(rect,TitleLetters[i],titleStyle);
+                }
             }
             if (breakTime < 0) return;
             Fill(new Rect(0,0,Screen.width,Screen.height), new Color(0,0,0,EntryFade()));

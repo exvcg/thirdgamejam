@@ -77,7 +77,7 @@ namespace BullFighting
         float entryDistance, trackSpeed, arcSeconds, turnSeconds, exitSpeed;
         Vector3 turnStart, turnControl, exitControl, exitPoint;
         int approachSteps, circleStep, lapSteps;
-        internal const float DashReleaseSeconds = 0.1f;
+        internal const float DashReleaseSeconds = 0.2f;
         internal bool HoldingDash { get; private set; }
         float dashReleaseRemaining;
         float dashRampRemaining;

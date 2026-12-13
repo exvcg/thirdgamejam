@@ -46,8 +46,7 @@ namespace BullFighting
         [SerializeField] bool playEntrance = true;
         bool inLobby;
         bool lobbyShown;
-        Font lobbyFont, hudFont;
-        GUIStyle hudStyle;
+        Font lobbyFont;
         GUIStyle startStyle;
         [SerializeField] MatadorSequence sequence;
         int stageIndex = -1;
@@ -115,7 +114,6 @@ namespace BullFighting
         void Start()
         {
             sound = new ArenaAudio(gameObject);
-            hudFont = EntranceBanners.CreateNameFont(14);
             ownsHitTuning = !hitTuning;
             activeHitTuning = ownsHitTuning ? ScriptableObject.CreateInstance<BullHitTuning>() : hitTuning;
 
@@ -173,7 +171,7 @@ namespace BullFighting
             motor.WallHit += OnBullWallHit;
             motor.WallBreak += BreakWall;
             motor.TriggerEntered += OnBullTrigger;
-            motor.RageChanged += ShowRageChange;
+            motor.RageChanged += FlashRageGain;
             motor.RageReduced += BeginRageDrain;
             runtimeTuning = tuning ? Instantiate(tuning) : ScriptableObject.CreateInstance<BullTuning>();
             motor.tuning = runtimeTuning;
@@ -433,6 +431,7 @@ namespace BullFighting
             sound?.StopMusic();
             if (motor) motor.CancelDash();
             dashFocus?.Reset();
+            if (entryField) ClearEntryField();
             FinishEntrance();
             EndVictory();
             EndDefeat();
@@ -530,6 +529,14 @@ namespace BullFighting
                     DuelRadii.y * Mathf.Sin(cameraTuning.pitch * Mathf.Deg2Rad) + 1f);
                 size = Mathf.Lerp(size, Mathf.Max(size, fit), blend);
             }
+            if (entryField)
+            {
+                // Frame both chalk guides on entry, retaining the gameplay dash zoom.
+                float fit = Mathf.Max(10.3f, 11.9f / arenaCamera.aspect);
+                size *= fit / cameraTuning.orthographicSize;
+                var center = entryField.position + Vector3.up * 0.9f;
+                cameraFocus = Vector3.Lerp(center, cameraFocus, Mathf.Clamp01(1f - size / fit));
+            }
             arenaCamera.orthographicSize = size;
             if (hit && impactAge < hit.shakeSeconds)
             {
@@ -544,8 +551,7 @@ namespace BullFighting
         void Update()
         {
             if (motor == null) return;
-            // Ignore launch input until START has been drawn.
-            if (inLobby && !lobbyShown) return;
+            if (inLobby || entryField) return;
             var keyboard = Keyboard.current;
             if (entrance != null)
             {
@@ -680,7 +686,6 @@ namespace BullFighting
             motor.ResetBull(start, keepRage);
             heading.enabled = false;
             RestBullModel();
-            ragePopups.Clear();
             rageDrainStart = float.NegativeInfinity;
             rageGainStart = float.NegativeInfinity;
             rageVignette.Reset(motor.RageStage);
@@ -763,11 +768,18 @@ namespace BullFighting
         void LateUpdate()
         {
             if (motor == null) return;
-            // Keep the entrance clock and audio at frame zero until the first input.
+            // The stage entrance stays at frame zero through the gate transition.
             if (inLobby)
             {
-                if (!StartRequested()) return;
+                if (!lobbyShown || !StartRequested()) return;
                 inLobby = false;
+                BeginEntryField();
+                return;
+            }
+            if (entryField)
+            {
+                TickEntryField(Time.unscaledDeltaTime);
+                return;
             }
             bool victoryEnding = victory != null && victory.TimeElapsed >= victory.FreezeTime - ArenaAudio.MusicFadeSeconds;
             sound.TickMusic(!motor.DefeatContact && !victoryEnding, Time.unscaledDeltaTime);
@@ -816,6 +828,25 @@ namespace BullFighting
             }
             rageVignette.Tick(motor.RageStage, Time.deltaTime);
             TickHit();
+            TickBullPresentation();
+            if (runners.Count > 0 && Time.deltaTime > 0f)
+            {
+                for (int i = runners.Count - 1; i >= 0; --i)
+                {
+                    var runner = runners[i];
+                    if (!runner.Tick(Time.deltaTime))
+                    {
+                        runner.Remove();
+                        runners.RemoveAt(i);
+                    }
+                }
+                activeArena.gates?.ApplyRunnerRequests();
+            }
+            TickCrowd();
+        }
+
+        void TickBullPresentation()
+        {
             dashFocus.Tick(motor.HoldingDash);
             UpdateRearHeading();
             AnimateWalk();
@@ -832,20 +863,6 @@ namespace BullFighting
             float windStrength = motor.RushingCape ? BullMotor.CapeRushScale : 1f;
             faceEffects.Tick(redEyes, charging ? windStrength : 0f, Time.deltaTime);
             FollowBull(false);
-            if (runners.Count > 0 && Time.deltaTime > 0f)
-            {
-                for (int i = runners.Count - 1; i >= 0; --i)
-                {
-                    var runner = runners[i];
-                    if (!runner.Tick(Time.deltaTime))
-                    {
-                        runner.Remove();
-                        runners.RemoveAt(i);
-                    }
-                }
-                activeArena.gates?.ApplyRunnerRequests();
-            }
-            TickCrowd();
             tauntMark.Follow(motor.Provoked, motor.head, arenaCamera.transform);
             heading.enabled = !motor.ShoulderView && !motor.RageFull && motor.AimDirection.sqrMagnitude > 0f;
             var origin = motor.head.position + Vector3.up * 0.02f + motor.head.forward * 0.5f;
@@ -887,7 +904,7 @@ namespace BullFighting
             hindquarters.localRotation = Quaternion.Euler(0f, Mathf.Lerp(rearOffset, limit * 0.7f, motor.Drift), 0f);
         }
 
-        void AnimateWalk()
+        void AnimateWalk(float? runSpeed = null)
         {
             float jump = motor.JumpProgress;
             float liftOff = 4f * jump * (1f - jump);
@@ -927,7 +944,7 @@ namespace BullFighting
             float bank = Mathf.SmoothStep(0f, 1f, groundTime / 0.13f) * (1f - motor.TurnProgress);
             torso.localRotation = Quaternion.Euler(10f * drift + 8f * compression, 0f, -12f * bank);
             torso.localPosition = new Vector3(0.12f * bank, -0.065f * drift - 0.09f * compression, 0.08f * drift);
-            float speed = motor.Recoiling ? 0f : motor.Speed;
+            float speed = runSpeed ?? (motor.Recoiling ? 0f : motor.Speed);
             float run = Mathf.InverseLerp(0f, 13f, speed);
             float target = Mathf.InverseLerp(0.15f, 1.2f, speed);
             walkWeight = Mathf.MoveTowards(walkWeight, target, Time.deltaTime * 10f);
@@ -976,56 +993,9 @@ namespace BullFighting
             GUI.color = previous;
         }
 
-        const float PopupSeconds = 0.9f;
-        readonly List<(float start, string text, Color color)> ragePopups = new();
-        GUIStyle popupStyle;
-
-        void ShowRageChange(int delta)
+        void FlashRageGain(int delta)
         {
-            if (entrance != null || !isActiveAndEnabled) return;
-            if (delta > 0) rageGainStart = Time.unscaledTime;
-            ragePopups.Add((Time.unscaledTime, delta.ToString("+0;-0"),
-                delta > 0 ? new Color(1f, 0.16f, 0.12f) : Color.white));
-        }
-
-        void DrawRageChanges()
-        {
-            if (Event.current.type != EventType.Repaint || ragePopups.Count == 0) return;
-            float now = Time.unscaledTime;
-            while (ragePopups.Count > 0 && now - ragePopups[0].start >= PopupSeconds)
-                ragePopups.RemoveAt(0);
-            if (ragePopups.Count == 0) return;
-
-            var anchor = motor.ShoulderView
-                ? new Vector3(Screen.width * 0.75f, Screen.height * 0.3f, 1f)
-                : arenaCamera.WorldToScreenPoint(bullVisual.position + Vector3.up * 0.6f);
-            if (anchor.z <= 0f) return;
-            float scale = Mathf.Clamp(Screen.height / 900f, 0.75f, 1.5f);
-            popupStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white }, padding = new RectOffset()
-            };
-            float offset = Screen.height * 0.85f / (2f * arenaCamera.orthographicSize);
-            float x = Mathf.Min(anchor.x + offset, Screen.width - 110f - 80f * scale);
-            float baseline = Screen.height - anchor.y;
-            float nextY = Screen.height;
-            Color previous = GUI.color;
-            for (int i = ragePopups.Count - 1; i >= 0; i--)
-            {
-                var popup = ragePopups[i];
-                float t = (now - popup.start) / PopupSeconds;
-                float alpha = Mathf.Clamp01((1f - t) * 3f);
-                float y = Mathf.Min(nextY, baseline - scale * (32f + 60f * t));
-                nextY = y - 32f * scale;
-                popupStyle.fontSize = Mathf.RoundToInt(scale * (26f + 6f * Mathf.Max(0f, 1f - t * 5f)));
-                var rect = new Rect(x, y, 80f * scale, 40f * scale);
-                GUI.color = new Color(0f, 0f, 0f, 0.9f * alpha);
-                GUI.Label(new Rect(rect.x + 2, rect.y + 2, rect.width, rect.height), popup.text, popupStyle);
-                GUI.color = new Color(popup.color.r, popup.color.g, popup.color.b, alpha);
-                GUI.Label(rect, popup.text, popupStyle);
-            }
-            GUI.color = previous;
+            if (delta > 0 && entrance == null && isActiveAndEnabled) rageGainStart = Time.unscaledTime;
         }
 
         Texture2D rageHorn, rageMuzzle, ragePuff;
@@ -1072,7 +1042,6 @@ namespace BullFighting
 
         void DrawRage()
         {
-            DrawRageChanges();
             if (Event.current.type != EventType.Repaint) return;
             float capacity = motor.tuning.maxRage;
             float elapsed = Time.unscaledTime - rageDrainStart;
@@ -1173,6 +1142,11 @@ namespace BullFighting
                 DrawLobby();
                 return;
             }
+            if (entryField)
+            {
+                DrawEntryField();
+                return;
+            }
             if (entrance != null) return;
             if (defeat != null) return;
             if (victory != null) return;
@@ -1186,40 +1160,6 @@ namespace BullFighting
             }
             DrawShotgunWarning();
             DrawRage();
-            DrawControlHints();
-        }
-
-        void DrawControlHints()
-        {
-            if (Event.current.type != EventType.Repaint) return;
-            float scale = Mathf.Min(Screen.width / 308f, Mathf.Clamp(Screen.height / 900f, 0.83f, 1.7f));
-            var panel = new Rect(Screen.width - 294f * scale, 14f * scale, 280f * scale, 74f * scale);
-            Fill(panel, new Color32(0, 0, 0, 155));
-            hudStyle ??= new GUIStyle
-            {
-                font = hudFont ? hudFont : GUI.skin.font,
-                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft,
-                padding = new RectOffset(), wordWrap = false,
-                normal = { textColor = Color.white },
-                hover = { textColor = Color.white }
-            };
-            hudStyle.fontSize = Mathf.RoundToInt(19f * scale);
-            string steering = motor.mode == BullMotor.ControlMode.Mouse ? "마우스 커서 방향"
-                : motor.ShoulderView ? "A/D 또는 좌우 방향키" : "WASD 또는 방향키";
-            panel.xMin += 16f * scale;
-            string text = $"조향    {steering}\n대시    Space 길게 누르기";
-            var previous = GUI.color;
-            GUI.color = Color.black;
-            float edge = Mathf.Max(1f, Mathf.Round(scale));
-            void Outline(float x, float y) =>
-                GUI.Label(new Rect(panel.x + x, panel.y + y, panel.width, panel.height), text, hudStyle);
-            Outline(-edge, 0f);
-            Outline(edge, 0f);
-            Outline(0f, -edge);
-            Outline(0f, edge);
-            GUI.color = Color.white;
-            GUI.Label(panel, text, hudStyle);
-            GUI.color = previous;
         }
 
         void OnBullTrigger(Collider other)
@@ -1304,7 +1244,11 @@ namespace BullFighting
             activeArena.grandstand.RecalculateNormals();
         }
 
-        void OnBullWallHit(Vector3 point) => DropSpectators(point, 3);
+        void OnBullWallHit(Vector3 point)
+        {
+            if (entryField) sound.Play(ArenaCue.Wall);
+            else DropSpectators(point, 3);
+        }
         void OnMatadorWallHit(Vector3 point) => DropSpectators(point, 5);
 
         void DropSpectators(Vector3 point, int count)
@@ -1449,13 +1393,9 @@ namespace BullFighting
             var arena = new Arena { root = new GameObject(circular ? $"{2f * radii.x}m circular arena" : "Duel arena").transform };
             arena.root.SetParent(transform, false);
             arena.depth = radii.y;
-            var sand = new Material(Resources.Load<Material>("ArenaSand"));
-            materials.Add(sand);
-            // Scale each axis separately so the oval doesn't stretch the grains.
-            const float sandTileMeters = 10f;
             // Extend the coarse cylinder's edges under the finer wall segments.
             Vector2 sandSize = radii * (2f / Mathf.Cos(Mathf.PI / 20f));
-            sand.SetTextureScale("_BaseMap", sandSize / sandTileMeters);
+            var sand = CreateArenaSand(sandSize);
             Shape("Sand oval", PrimitiveType.Cylinder, arena.root, new Vector3(0f, -0.22f, 0f), new Vector3(sandSize.x, 0.2f, sandSize.y), sand);
             Vector3 Rim(float angle) => new Vector3(Mathf.Cos(angle) * radii.x, 0f, Mathf.Sin(angle) * radii.y);
             BuildGrandstand(arena, radii, gateWidth);
@@ -1465,15 +1405,7 @@ namespace BullFighting
             // BullTrack offsets the running lane from this fixed chalk ring.
             float trackScale = circular ? Mathf.Min(15f, radii.x - 5f) / radii.x : 0.6f;
             var track = new Vector3[Segments];
-            var ring = new GameObject("Sand marking").AddComponent<LineRenderer>();
-            ring.transform.SetParent(arena.root, false);
-            ring.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
-            ring.transform.localPosition = Vector3.down * 0.015f;
-            ring.useWorldSpace = false;
-            ring.alignment = LineAlignment.TransformZ;
-            ring.textureMode = LineTextureMode.Tile;
-            ring.sharedMaterial = chalk ? chalk : CreateChalk();
-            ring.widthMultiplier = 0.19f;
+            var ring = CreateChalkLine(arena.root, "Sand marking", 0.19f);
             ring.loop = true;
             ring.positionCount = Segments;
             for (int i = 0; i < Segments; i++)
@@ -1484,6 +1416,29 @@ namespace BullFighting
             }
             arena.track = new BullTrack(transform.position, track);
             return arena;
+        }
+
+        Material CreateArenaSand(Vector2 size)
+        {
+            var sand = new Material(Resources.Load<Material>("ArenaSand"));
+            materials.Add(sand);
+            // One repeat per ten world units on both arena and courtyard floors.
+            sand.SetTextureScale("_BaseMap", size / 10f);
+            return sand;
+        }
+
+        LineRenderer CreateChalkLine(Transform parent, string label, float width)
+        {
+            var line = new GameObject(label).AddComponent<LineRenderer>();
+            line.transform.SetParent(parent, false);
+            line.transform.localRotation = Quaternion.Euler(-90f, 0f, 0f);
+            line.transform.localPosition = Vector3.down * 0.015f;
+            line.useWorldSpace = false;
+            line.alignment = LineAlignment.TransformZ;
+            line.textureMode = LineTextureMode.Tile;
+            line.sharedMaterial = chalk ? chalk : CreateChalk();
+            line.widthMultiplier = width;
+            return line;
         }
 
         Material CreateChalk()
@@ -1825,7 +1780,6 @@ namespace BullFighting
         {
             sound?.Dispose();
             if (lobbyFont) Destroy(lobbyFont);
-            if (hudFont) Destroy(hudFont);
             dust?.Dispose();
             faceEffects?.Dispose();
             rageVignette?.Dispose();
@@ -1840,7 +1794,7 @@ namespace BullFighting
                 motor.WallHit -= OnBullWallHit;
                 motor.WallBreak -= BreakWall;
                 motor.TriggerEntered -= OnBullTrigger;
-                motor.RageChanged -= ShowRageChange;
+                motor.RageChanged -= FlashRageGain;
                 motor.RageReduced -= BeginRageDrain;
             }
             matadorModel?.Dispose();

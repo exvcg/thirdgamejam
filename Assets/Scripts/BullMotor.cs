@@ -61,6 +61,7 @@ namespace BullFighting
         internal bool Celebrating => Bucking || Circling;
         internal float CelebrationDuration => Circling ? lapSteps * Time.fixedDeltaTime : BuckDuration;
         internal BullTrack Track { get; set; }
+        internal Collider EntryGate { get; set; }
         Vector3 takeoff, takeoffControl, landingControl, entryPoint;
         Quaternion takeoffRotation, landingRotation;
         internal float BuckProgress => Bucking ? Mathf.Clamp01((Time.time - buckStartedAt) / BuckDuration) : 0f;
@@ -105,6 +106,7 @@ namespace BullFighting
 
         void AddRage(float amount)
         {
+            if (EntryGate) return; // Keep the opening-stage speed while practising.
             // Match the whole points shown on the gauge, including partial gains at the cap.
             float before = Rage;
             rage = System.Math.Clamp(rage + amount, 0d, tuning.maxRage);
@@ -673,12 +675,18 @@ namespace BullFighting
             {
                 var contact = collision.GetContact(i);
                 if (contact.thisCollider != HeadCollider && !TauntLap && throwRemaining <= 0f) continue;
+                if (EntryGate && contact.otherCollider == EntryGate && DashStep)
+                {
+                    EntryGate.enabled = false;
+                    return;
+                }
                 throwRemaining = 0f;
                 if (TauntLap) EndTaunt();
                 // The physics solver may already have removed the speed toward the wall.
                 if (commandedVelocity.sqrMagnitude >= WallBreakSpeed * WallBreakSpeed)
                     WallBreak?.Invoke(contact.otherCollider);
-                StartRecoil(Track.Center - body.position, tuning.ragePerWallHit);
+                var center = EntryGate ? EntryGate.transform.parent.position : Track.Center;
+                StartRecoil(center - body.position, tuning.ragePerWallHit);
                 WallHit?.Invoke(contact.point);
                 return;
             }

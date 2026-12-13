@@ -59,7 +59,11 @@ namespace BullFighting
         float buckStartedAt;
         internal bool Bucking { get; private set; }
         internal bool Celebrating => Bucking || Circling;
-        internal float CelebrationDuration => Circling ? lapSteps * Time.fixedDeltaTime : BuckDuration;
+        float? tossStartedAt;
+        internal bool Tossing => tossStartedAt.HasValue;
+        internal float TossAge => Tossing ? Mathf.Max(0f, Time.time - tossStartedAt.Value - Time.fixedDeltaTime) : 0f;
+        internal float CelebrationDuration => (Circling ? lapSteps * Time.fixedDeltaTime : BuckDuration)
+            + (Tossing ? MatadorFlight.FollowThroughSeconds : 0f);
         internal BullTrack Track { get; set; }
         internal Collider EntryGate { get; set; }
         Vector3 takeoff, takeoffControl, landingControl, entryPoint;
@@ -334,6 +338,13 @@ namespace BullFighting
                 dashReleaseRemaining -= dt;
                 if (dashReleaseRemaining < 0.00001f) dashReleaseRemaining = 0f;
             }
+            // Delay the usual victory lap or buck until the front hooves come down.
+            if (Tossing)
+            {
+                if (Time.fixedTime - tossStartedAt.Value < MatadorFlight.FollowThroughSeconds) return;
+                tossStartedAt = null;
+                if (Bucking) buckStartedAt = Time.fixedTime;
+            }
             if (Bucking)
             {
                 if (Time.fixedTime - buckStartedAt < BuckDuration) return;
@@ -473,10 +484,15 @@ namespace BullFighting
         internal enum Celebration { ReturnToCenter, BuckInPlace }
         internal Celebration HitCelebration { get; set; } = Celebration.ReturnToCenter;
 
-        internal void CelebrateHit(float lapSeconds, Vector3 direction)
+        internal void CelebrateHit(float lapSeconds, Vector3 direction, bool finishing = false)
         {
             if (HitCelebration == Celebration.ReturnToCenter) BeginCircle(lapSeconds, direction);
             else BeginBuck();
+            if (finishing)
+            {
+                dashDirection = direction;
+                tossStartedAt = Time.fixedTime;
+            }
         }
 
         internal void BeginBuck()
@@ -488,6 +504,7 @@ namespace BullFighting
 
         void StopForCelebration()
         {
+            tossStartedAt = null;
             launchPending = false;
             CancelDash();
             recoilRemaining = 0f;
@@ -712,6 +729,7 @@ namespace BullFighting
             throwRemaining = turnLead = 0f;
             EndTaunt();
             SetZoneLock(false);
+            tossStartedAt = null;
             Bucking = false;
             if (!Circling) return;
             Circling = false;
@@ -725,6 +743,7 @@ namespace BullFighting
 
         internal void ApplyHoopHit(Vector3 direction)
         {
+            tossStartedAt = null;
             Circling = Bucking = false;
             DashStep = launchPending = false;
             StartRecoil(direction, 20, fromProjectile: true, fromHoop: true);

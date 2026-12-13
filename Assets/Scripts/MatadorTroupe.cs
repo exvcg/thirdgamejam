@@ -147,7 +147,7 @@ namespace BullFighting
                 if (member.knockout != null)
                 {
                     var flight = member.knockout;
-                    visual.SetPositionAndRotation(flight.Position, Quaternion.AngleAxis(1080f * flight.Progress, flight.tumbleAxis));
+                    visual.SetPositionAndRotation(flight.Position, flight.KnockoutRotation);
                     if (flight.Progress >= 1f)
                     {
                         visual.gameObject.SetActive(false);
@@ -181,7 +181,8 @@ namespace BullFighting
                 CancelSpin();
                 member.alive = false;
                 Count--;
-                member.knockout = new MatadorFlight(hit, position, meeting, bull.DashDirection, radii, 0.35f, true);
+                member.knockout = new MatadorFlight(hit, position, meeting, bull.DashDirection, radii, 0.35f,
+                    knockout: true, initialRotation: visual.rotation);
                 struck = flying = true;
             }
             landed = t >= 1f;

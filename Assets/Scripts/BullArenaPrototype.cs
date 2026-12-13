@@ -499,7 +499,7 @@ namespace BullFighting
             var cameraFocus = target + Vector3.ClampMagnitude(focusOffset, limit);
             var rotation = Quaternion.Euler(cameraTuning.pitch, 0f, 0f);
             if (snap || activeArena != standardArena || (!DummyActive && matador && matador.Health == 0 && (!Twins || twin.Health == 0))) framing = 0f;
-            else if (motor.Circling && !motor.RageFull)
+            else if (motor.Circling && !motor.Tossing && !motor.RageFull)
                 framing = Mathf.MoveTowards(framing, 1f - 0.4f * motor.TurnProgress, Time.deltaTime * 8f);
             else if (motor.Bucking || motor.RageFull) framing = Mathf.MoveTowards(framing, 1f, Time.deltaTime * 8f);
             else framing = Mathf.MoveTowards(framing, 0f, Time.deltaTime * 2f);
@@ -834,8 +834,11 @@ namespace BullFighting
             headYaw = motor.ShoulderView
                 ? Mathf.Lerp(headYaw, Mathf.Clamp(yaw, -12f, 12f), 1f - Mathf.Exp(-9f * Time.deltaTime))
                 : Mathf.Clamp(yaw, -maxHeadYaw, maxHeadYaw);
-            if (motor.Celebrating || motor.HornsHeld) motor.head.localRotation = Quaternion.identity;
-            else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
+            if (!motor.Tossing)
+            {
+                if (motor.Celebrating || motor.HornsHeld) motor.head.localRotation = Quaternion.identity;
+                else motor.head.rotation = Quaternion.AngleAxis(headYaw, Vector3.up) * motor.transform.rotation;
+            }
             bool charging = !motor.Recoiling && (motor.Dashing || motor.DashStep ||
                 ((motor.RushingCape || motor.RageFull) && motor.Speed > 1f));
             float windStrength = motor.RushingCape ? BullMotor.CapeRushScale : 1f;
@@ -895,7 +898,22 @@ namespace BullFighting
                 offset = new Vector3(0f, -0.06f, 0.045f * strain);
                 pose = Quaternion.Euler(-5f + 2f * strain, 0f, 2f * strain);
             }
-            if (motor.Bucking)
+            if (motor.Tossing)
+            {
+                float age = motor.TossAge;
+                float dip = Mathf.SmoothStep(0f, 1f, age / MatadorFlight.DipSeconds);
+                float scoop = MatadorFlight.Lift(age);
+                float settle = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(MatadorFlight.ReleaseSeconds,
+                    MatadorFlight.FollowThroughSeconds, age));
+                motor.head.localRotation = Quaternion.Euler((22f * dip - 55f * scoop) * settle, 0f, 0f);
+                // Rock around the rear hooves and thrust along the incoming dash.
+                var rearPivot = new Vector3(0f, -0.7f, -0.65f);
+                var drive = motor.transform.InverseTransformDirection(motor.DashDirection);
+                pose = Quaternion.Euler((5f * dip - 30f * scoop) * settle, 0f, 0f);
+                offset = rearPivot - pose * rearPivot + drive * ((0.30f * dip + 1.12f * scoop) * settle);
+                liftOff = scoop * settle;
+            }
+            else if (motor.Bucking)
             {
                 // Positive rock lifts the left shoulder and turns the muzzle left.
                 float wave = Mathf.Sin(3f * Mathf.PI * motor.BuckProgress);
@@ -941,12 +959,13 @@ namespace BullFighting
                 var leg = legs[i];
                 var position = leg.localPosition;
                 position.z = (i % 2 == 0 ? -0.65f : 0.65f) + stride * Mathf.Lerp(0.12f, 0.19f, run);
-                position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, liftOff);
+                float legLift = motor.Tossing && i % 2 == 0 ? 0f : liftOff;
+                position.y = -0.43f + Mathf.Lerp(Mathf.Max(0f, lift * sign) * Mathf.Lerp(0.15f, 0.23f, run), 0.16f, legLift);
                 float raisedSide = Mathf.Max(0f, -Mathf.Sign(position.x) * rock);
                 if (position.z > 0f) position.y += 0.22f * raisedSide;
                 leg.localPosition = position;
                 float braceAngle = position.z > 0f ? -26f : 12f;
-                float tuck = (i % 2 == 0 ? -28f : 28f) * liftOff;
+                float tuck = (i % 2 == 0 ? -28f : 28f) * legLift;
                 leg.localRotation = Quaternion.Euler(-Mathf.Lerp(18f, 29f, run) * stride + braceAngle * drift + tuck, 0f, 16f * rock);
             }
             int pair = (int)walkPhase;

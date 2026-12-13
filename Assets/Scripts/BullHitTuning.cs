@@ -20,8 +20,9 @@ namespace BullFighting
         [Min(0.1f)] public float flightSeconds = 0.3f;
         [Min(0f)] public float flightHeight = 4.5f;
         [Min(1f)] public float landingDistance = 4f;
-        [Tooltip("Vertical distance on a finishing hit. The matador exits without landing.")]
-        [Min(1f)] public float knockoutHeight = 30f;
+        [Header("Finishing hit")]
+        [Min(1f)] public float knockoutDistance = 28f;
+        [Min(1f)] public float knockoutHeight = 12f;
 
         [Header("Bull lap")]
         [Tooltip("Speed is based on one lap of the chalk ring. Control resumes facing inward at 120 degrees.")]

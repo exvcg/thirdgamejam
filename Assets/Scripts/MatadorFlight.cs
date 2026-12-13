@@ -10,6 +10,18 @@ namespace BullFighting
         Vector3? pendingWallHit;
         readonly bool knockout;
         readonly Vector3 launchDirection;
+        readonly float launchDistance;
+        readonly Quaternion initialRotation;
+        // The horns scoop the opponent up before the free flight starts.
+        internal const float DipSeconds = 0.08f;
+        internal const float ReleaseSeconds = 0.24f;
+        internal const float FollowThroughSeconds = 0.52f;
+        internal static float Lift(float age) => Mathf.SmoothStep(0f, 1f,
+            Mathf.InverseLerp(DipSeconds, ReleaseSeconds, age));
+        internal float Scoop => Lift(Elapsed);
+        float Travel => Mathf.InverseLerp(ReleaseSeconds, duration, Elapsed);
+        internal Quaternion KnockoutRotation =>
+            Quaternion.AngleAxis(50f * Scoop + 720f * Travel, tumbleAxis) * initialRotation;
         public readonly Vector3 tumbleAxis;
 
         float Elapsed => (float)(Time.fixedTimeAsDouble - started) + 0.000001f;
@@ -18,13 +30,17 @@ namespace BullFighting
         internal Vector3 Wall => wall;
         public float AirProgress => Mathf.Clamp01((Elapsed - wallTime) / (duration - wallTime));
         public float Height => knockout
-            ? height * Progress * (2f - Progress)
+            ? Scoop + (height - 1f) * Travel * (2f - Travel)
             : 4f * height * AirProgress * (1f - AirProgress);
         public Vector3 Position
         {
             get
             {
-                if (knockout) return start + launchDirection * (4f * Progress) + Vector3.up * Height;
+                if (knockout)
+                {
+                    float forward = Mathf.Lerp(0.15f * Scoop, launchDistance, Travel);
+                    return start + launchDirection * forward + Vector3.up * Height;
+                }
                 return Elapsed < wallTime
                     ? Vector3.Lerp(start, wall, Elapsed / wallTime)
                     : Vector3.Lerp(wall, landing, AirProgress) + Vector3.up * Height;
@@ -50,7 +66,8 @@ namespace BullFighting
         }
 
         public MatadorFlight(BullHitTuning settings, Vector3 position, Vector3 ground, Vector3 direction,
-            Vector2 radii, float bodyRadius, bool knockout = false, bool useFence = false, bool landAtCenter = false)
+            Vector2 radii, float bodyRadius, bool knockout = false, bool useFence = false, bool landAtCenter = false,
+            Quaternion? initialRotation = null)
         {
             started = Time.fixedTimeAsDouble;
             float step = Time.fixedDeltaTime;
@@ -69,10 +86,13 @@ namespace BullFighting
             }
             if (knockout)
             {
-                // Finish at the apex, without a wall sweep or a return to the arena.
-                launchDirection = direction;
+                duration = Mathf.Max(duration, FollowThroughSeconds + step);
+                this.initialRotation = initialRotation ?? Quaternion.identity;
+                launchDirection = Vector3.ProjectOnPlane(direction, Vector3.up).normalized;
+                if (launchDirection == Vector3.zero) launchDirection = Vector3.forward;
+                launchDistance = settings.knockoutDistance;
                 height = settings.knockoutHeight;
-                tumbleAxis = Vector3.Cross(Vector3.up, direction).normalized;
+                tumbleAxis = Vector3.Cross(Vector3.up, launchDirection);
                 return;
             }
             wallTime = Mathf.Clamp(Mathf.RoundToInt((duration - settings.flightSeconds) / step) * step, step, duration - step);

@@ -33,8 +33,9 @@ namespace BullFighting
             RenderPipelineManager.beginCameraRendering += Enqueue;
         }
 
-        internal void Tick(bool active)
+        internal void Tick(bool active, float dimmingMultiplier = 1f)
         {
+            if (active) effect.SetFloat("_Dimming", 0.54f * dimmingMultiplier);
             if (active && !holding) heartbeat.Play();
             holding = active;
             amount = Mathf.MoveTowards(amount, active ? 1f : 0f,

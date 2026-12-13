@@ -8,26 +8,30 @@ namespace BullFighting
     {
         const float GateX = -7.5f, GateZ = 9f, CageZ = 11.15f;
         readonly Transform[] cageDoors = new Transform[2];
-        Transform outerTrack;
+        Transform courtyard, outerTrack;
         float cageTime = -1f;
         const float PullbackSeconds = 1.6f;
         float titleTime = -1f, snortDelay;
         bool openRequested;
         Font titleFont;
         GUIStyle titleStyle;
-        bool released;
-        readonly List<(float angle, Transform root)> crateStacks = new();
+        BoxCollider cageBarrier;
+        float doorClosure;
+        readonly List<(float distance, Transform root)> crateStacks = new();
         int nextStack;
         enum TrackMotion { Cruise, Dash, Blocked }
         TrackMotion trackMotion;
         float gateAge, contactTime, recoilAge;
         const float CruiseSpeed = 8f, Pushback = 0.85f, PushbackSeconds = 0.22f;
         const float Radius = 17.8f, JoinAngle = 1.47f, ExitAngle = 2f * Mathf.PI;
-        const float ExitLength = 26f, CratePitch = 1.22f;
+        const float ExitLength = 8f, RunwayLength = 30f, CratePitch = 1.22f;
         const float LaneWidth = 2*CratePitch + 0.6f;
-        Mesh trackSand;
+        Mesh trackSand, crateMesh;
+        float trackSpeed, trackZoom;
+        const float AccelerationSeconds = 1.6f;
         const float RunSpeed = 21f, JoinTime = 0.63f, FadeIn = 0.45f;
-        const float ExitTime = JoinTime + (ExitAngle - JoinAngle) * Radius / RunSpeed;
+        const float ArcLength = (ExitAngle - JoinAngle) * Radius;
+        const float ExitTime = JoinTime + ArcLength / RunSpeed;
         const float FinishTime = ExitTime + ExitLength / RunSpeed;
         Rigidbody entryBody;
         Vector3 impactPosition, impactForward, impactCamera;
@@ -42,12 +46,15 @@ namespace BullFighting
             entryField = new GameObject("Entry courtyard").transform;
             entryField.SetParent(transform, false);
             entryField.position = Vector3.forward * 2000f;
+            courtyard = new GameObject("Inner pen").transform;
+            courtyard.SetParent(entryField,false);
             tunnelPosition = bullVisual.localPosition;
             stageSpawn = motor.transform.position;
             savedCameraSize = arenaCamera.orthographicSize;
             breakTime = -1f;
             var size = new Vector2(22.5f, 18.75f);
-            Box("Sand", 0,-0.22f,0, size.x,0.4f,size.y, CreateArenaSand(size));
+            var sand = Box("Sand", 0,-0.22f,0, size.x,0.4f,size.y, CreateArenaSand(size));
+            BuildCrateMesh(sand.GetComponent<MeshFilter>().sharedMesh);
             DrawChalkGuide();
             var mask = new Material(Resources.Load<Shader>("EntryBackdrop")) { color = arenaCamera.backgroundColor };
             materials.Add(mask);
@@ -70,7 +77,7 @@ namespace BullFighting
         }
 
         Transform Box(string label, float x, float y, float z, float w, float h, float d, Material mat, bool solid = false)
-            => Shape(label, PrimitiveType.Cube, entryField, new Vector3(x,y,z), new Vector3(w,h,d), mat, solid).transform;
+            => Shape(label, PrimitiveType.Cube, courtyard, new Vector3(x,y,z), new Vector3(w,h,d), mat, solid).transform;
 
         void BuildCourtyardWalls(Material mask)
         {
@@ -95,16 +102,20 @@ namespace BullFighting
         {
             var iron = crowdColors[6];
             Box("Cage floor",0,-0.23f,11.1f,4,0.4f,4.4f,CreateArenaSand(new Vector2(4,4.4f)));
-            Box("Cage back",0,0.85f,14,4,1.7f,1.6f,mask);
+            Box("Cage back",0,0.85f,14,4,1.7f,1.6f,mask,true);
             for (int i = 0; i < 2; i++)
             {
                 int side = i*2-1;
+                var sideWall = new GameObject("Cage side").AddComponent<BoxCollider>();
+                sideWall.transform.SetParent(courtyard,false);
+                sideWall.center = new Vector3(side*2,0.9f,11.1f);
+                sideWall.size = new Vector3(0.15f,1.8f,4.4f);
                 Box("Cage rail",side*2,1.8f,11.1f,0.22f,0.2f,4.4f,iron);
                 for (int j=0; j<=7; j++)
                     Box("Cage bar",side*2,0.92f,9+j*0.6f,0.14f,1.84f,0.14f,iron);
                 var hinge = new GameObject("Cage hinge").transform;
                 cageDoors[i] = hinge;
-                hinge.SetParent(entryField,false);
+                hinge.SetParent(courtyard,false);
                 hinge.localPosition = new Vector3(side*2,0,GateZ);
                 void Bar(float x,float y,float w,float h,Material mat)
                     => Shape("Door bar",PrimitiveType.Cube,hinge,new Vector3(-side*x,y,0),new Vector3(w,h,0.16f),mat);
@@ -113,11 +124,12 @@ namespace BullFighting
                 Bar(1,1.75f,2,0.18f,iron);
                 Bar(1.85f,1,0.22f,0.32f,ivory);
             }
-            // The doors close behind the bull before normal collisions resume.
-            var barrier = new GameObject("Closed cage").AddComponent<BoxCollider>();
-            barrier.transform.SetParent(entryField,false);
-            barrier.transform.localPosition = new Vector3(0,0.9f,GateZ);
-            barrier.size = new Vector3(4,1.8f,0.3f);
+            // Keep the opening clear until the bull has passed both swinging doors.
+            cageBarrier = new GameObject("Closed cage").AddComponent<BoxCollider>();
+            cageBarrier.enabled = false;
+            cageBarrier.transform.SetParent(courtyard,false);
+            cageBarrier.transform.localPosition = new Vector3(0,0.9f,GateZ);
+            cageBarrier.size = new Vector3(4,1.8f,0.3f);
         }
 
         void FrameTitle(float t)
@@ -201,22 +213,20 @@ namespace BullFighting
                 if (!openRequested) return;
                 cageTime = 0;
                 sound.Play(ArenaCue.GateOpen);
+                entryBody.detectCollisions = true;
+                entryBody.interpolation = RigidbodyInterpolation.Interpolate;
+                ResetRearHeading();
+                motor.InStartingCage = true;
+                motor.enabled = true;
             }
             cageTime += dt;
-            float open = Mathf.SmoothStep(0,1,cageTime/0.55f) - Mathf.SmoothStep(0,1,(cageTime-1.95f)/0.45f);
+            float z = entryBody.position.z - entryField.position.z;
+            if (z < GateZ) motor.InStartingCage = false;
+            if (z < GateZ-3.6f) cageBarrier.enabled = true;
+            if (cageBarrier.enabled) doorClosure = Mathf.Min(1,doorClosure+dt/0.45f);
+            float open = Mathf.SmoothStep(0,1,cageTime/0.35f) * Mathf.SmoothStep(1,0,doorClosure);
             for (int i=0; i<2; i++)
                 cageDoors[i].localRotation = Quaternion.Euler(0,(1-2*i)*100*open,0);
-            float t = Mathf.Clamp01((cageTime-0.4f)/2f);
-            float speed = Mathf.Lerp(1.4f,5.4f,t);
-            entryBody.position = entryField.TransformPoint(0,0.7f,CageZ-2*t*(1.4f+2*t));
-            AnimateWalk(t>0 ? speed : 0);
-            if (t < 1) return;
-            released = true;
-            entryBody.detectCollisions = true;
-            entryBody.interpolation = RigidbodyInterpolation.Interpolate;
-            entryBody.linearVelocity = Vector3.back*speed;
-            ResetRearHeading();
-            motor.enabled = true;
         }
 
         void BuildExitGate()
@@ -234,7 +244,7 @@ namespace BullFighting
                     gatePieces.Add(Box("Brace",GateX+side*1.1f,0.54f+i*1.52f,GateZ-0.2f,2.1f,0.22f,0.16f,trim));
             }
             var gate = new GameObject("Breakable gate").AddComponent<BoxCollider>();
-            gate.transform.SetParent(entryField,false);
+            gate.transform.SetParent(courtyard,false);
             gate.transform.localPosition = new Vector3(GateX,1.32f,GateZ);
             gate.size = new Vector3(4.36f,2.64f,0.4f);
             motor.EntryGate = gate;
@@ -246,7 +256,7 @@ namespace BullFighting
             Vector2 offset = Vector2.zero;
             void Stroke(params Vector2[] points)
             {
-                var line = CreateChalkLine(entryField, "Chalk stroke", 0.22f);
+                var line = CreateChalkLine(courtyard, "Chalk stroke", 0.22f);
                 line.numCapVertices = 3;
                 line.numCornerVertices = 3;
                 line.positionCount = points.Length;
@@ -283,6 +293,7 @@ namespace BullFighting
             motor.enabled = false;
             entryBody.detectCollisions = true;
             entryBody.interpolation = RigidbodyInterpolation.Interpolate;
+            motor.InStartingCage = false;
             motor.EntryGate = null;
             motor.ResetBull(stageSpawn);
             RestBullModel();
@@ -301,6 +312,7 @@ namespace BullFighting
             if (titleTime < PullbackSeconds && arenaCamera) EndTitle();
             if (motor && motor.EntryGate) RestoreStageBull();
             Destroy(trackSand);
+            Destroy(crateMesh);
             Destroy(entryField.gameObject);
             entryField = null;
             gatePieces.Clear();
@@ -334,7 +346,7 @@ namespace BullFighting
             var edge = CreateChalkLine(outerTrack,"Track rim",0.14f);
             edge.sharedMaterial = wall;
             edge.transform.localPosition = Vector3.down*0.02f;
-            const float runway = ExitLength + 4f;
+            const float runway = RunwayLength;
             edge.positionCount = Segments + 3;
             edge.SetPosition(0,new Vector3(entranceLeft,-GateZ,0));
             for (int i=0; i<=Segments; i++)
@@ -353,9 +365,15 @@ namespace BullFighting
                 new Vector3(LaneWidth,0.4f,runway),CreateArenaSand(new Vector2(LaneWidth,runway)));
             Shape("Stage finish",PrimitiveType.Cube,outerTrack,new Vector3(-Radius,0,ExitLength),
                 new Vector3(LaneWidth,0.04f,0.56f),red);
-            const int stackCount = 16;
-            for (int i=0; i<stackCount; i++)
-                BuildCrates(Mathf.Lerp(JoinAngle,ExitAngle,(i+0.5f)/stackCount));
+            // Continue the same spacing through the tangent and leave the stripe visible.
+            const float pitch = ArcLength/64f;
+            for (int i=2; i<=64; i++) BuildCrates(i*pitch);
+            const float clearance = 0.95f;
+            int rows = Mathf.RoundToInt((ExitLength-clearance)/pitch);
+            for (int i=1; i<=rows; i++)
+                BuildCrates(ArcLength+(ExitLength-clearance)*i/rows);
+            for (float z=ExitLength+clearance; z<=runway-CratePitch/2; z+=pitch)
+                BuildCrates(ArcLength+z);
         }
 
         void BuildTrackSand(float opening)
@@ -393,36 +411,61 @@ namespace BullFighting
             ring.GetComponent<MeshRenderer>().sharedMaterial = CreateArenaSand(Vector2.one);
         }
 
-        void BuildCrates(float angle)
+        void BuildCrates(float distance)
         {
             var stack = new GameObject("Crate stack").transform;
             stack.SetParent(outerTrack,false);
-            stack.localPosition = Radial(angle)*Radius;
-            stack.localRotation = Quaternion.LookRotation(Tangent(angle));
-            crateStacks.Add((angle,stack));
+            if (distance < ArcLength)
+            {
+                float angle = JoinAngle + distance/Radius;
+                stack.localPosition = Radial(angle)*Radius;
+                stack.localRotation = Quaternion.LookRotation(Tangent(angle));
+            }
+            else stack.localPosition = new Vector3(-Radius,0,distance-ArcLength);
+            // The stacks beyond the line are scenery, never an obstacle to finishing.
+            if (distance < ArcLength+ExitLength) crateStacks.Add((distance,stack));
             for (int row=0; row<2; row++)
             for (int column=0; column<2; column++)
             {
                 var crate = new GameObject("Wooden crate").transform;
                 crate.SetParent(stack,false);
                 crate.localPosition = new Vector3((column-0.5f)*CratePitch,0.56f+row*CratePitch,0);
-                void Board(Vector3 center, Vector3 scale, Material wood, float tilt=0)
-                {
-                    var plank = Shape("Board",PrimitiveType.Cube,crate,center,scale,wood);
-                    plank.transform.localRotation = Quaternion.Euler(0,tilt,0);
-                }
-                Board(Vector3.zero,Vector3.one*1.1f,crowdColors[5]);
-                foreach (int side in new[]{-1,1})
-                {
-                    Board(new Vector3(side*0.51f,0,0),new Vector3(0.14f,1.18f,1.16f),crowdColors[3]);
-                    Board(new Vector3(0,0,side*0.51f),new Vector3(0.92f,1.18f,0.14f),crowdColors[3]);
-                    Board(new Vector3(0,side*0.51f,0),new Vector3(1.16f,0.14f,1.18f),crowdColors[4]);
-                }
-                Board(Vector3.up*0.59f,new Vector3(1.3f,0.05f,0.14f),crowdColors[3],45);
+                crate.gameObject.AddComponent<MeshFilter>().sharedMesh = crateMesh;
+                crate.gameObject.AddComponent<MeshRenderer>().sharedMaterials =
+                    new[] { crowdColors[5], crowdColors[3], crowdColors[4] };
             }
         }
 
-        // breakTime is progress along the path in seconds at full dash speed.
+        // Share the board geometry across all stacks instead of creating a renderer per board.
+        void BuildCrateMesh(Mesh cube)
+        {
+            var boards = new List<CombineInstance>();
+            var woods = new List<int>();
+            void Board(Vector3 center, Vector3 scale, int wood, float tilt=0)
+            {
+                boards.Add(new CombineInstance
+                {
+                    mesh = cube, transform = Matrix4x4.TRS(center,Quaternion.Euler(0,tilt,0),scale)
+                });
+                woods.Add(wood);
+            }
+            Board(Vector3.zero,Vector3.one*1.1f,0);
+            foreach (int side in new[]{-1,1})
+            {
+                Board(new Vector3(side*0.51f,0,0),new Vector3(0.14f,1.18f,1.16f),1);
+                Board(new Vector3(0,0,side*0.51f),new Vector3(0.92f,1.18f,0.14f),1);
+                Board(new Vector3(0,side*0.51f,0),new Vector3(1.16f,0.14f,1.18f),2);
+            }
+            Board(Vector3.up*0.59f,new Vector3(1.3f,0.05f,0.14f),1,45);
+            crateMesh = new Mesh { name = "Entry crate" };
+            crateMesh.CombineMeshes(boards.ToArray(),false);
+            var faces = new[] { new List<int>(), new List<int>(), new List<int>() };
+            for (int i=0; i<woods.Count; i++) faces[woods[i]].AddRange(crateMesh.GetTriangles(i));
+            crateMesh.subMeshCount = faces.Length;
+            for (int i=0; i<faces.Length; i++) crateMesh.SetTriangles(faces[i],i);
+        }
+
+        // Path time advances at 1x at base dash speed. Integrate the ramp up to its cap.
         void AdvanceOnTrack(float dt)
         {
             bool dash = Keyboard.current?.spaceKey.isPressed == true;
@@ -440,23 +483,37 @@ namespace BullFighting
             }
             else trackMotion = TrackMotion.Cruise;
 
-            float speed = dash ? RunSpeed : CruiseSpeed;
-            breakTime = Mathf.Min(FinishTime,breakTime+dt*speed/RunSpeed);
+            float distanceMoved;
+            if (dash)
+            {
+                const float cap = 3f*RunSpeed, acceleration = (cap-RunSpeed)/AccelerationSeconds;
+                float start = Mathf.Max(RunSpeed,trackSpeed);
+                float ramp = Mathf.Min(dt,(cap-start)/acceleration);
+                trackSpeed = Mathf.Min(cap,start+acceleration*dt);
+                distanceMoved = (start+trackSpeed)*0.5f*ramp + trackSpeed*(dt-ramp);
+            }
+            else
+            {
+                trackSpeed = CruiseSpeed;
+                distanceMoved = trackSpeed*dt;
+            }
+            breakTime = Mathf.Min(FinishTime,breakTime+distanceMoved/RunSpeed);
             const float reach = 1.58f + 0.58f; // Head reach plus half the crate depth.
             while (nextStack < crateStacks.Count)
             {
-                float distance = (crateStacks[nextStack].angle-JoinAngle)*Radius - reach;
+                float distance = crateStacks[nextStack].distance - reach;
                 float hitTime = JoinTime + distance/RunSpeed;
                 if (breakTime < hitTime) break;
                 if (!dash)
                 {
                     breakTime = contactTime = hitTime;
                     trackMotion = TrackMotion.Blocked;
+                    trackSpeed = 0;
                     recoilAge = 0;
                     sound.Play(ArenaCue.Wall,0.65f);
                     return;
                 }
-                var (angle,stack) = crateStacks[nextStack++];
+                var stack = crateStacks[nextStack++].root;
                 sound.Play(ArenaCue.Debris,0.8f);
                 for (int i=0; i<stack.childCount; i++)
                 {
@@ -465,7 +522,7 @@ namespace BullFighting
                     bool upper = crate.localPosition.y > CratePitch;
                     var body = crate.gameObject.AddComponent<Rigidbody>();
                     body.linearVelocity = stack.right*(side*(upper ? 5 : 8)) +
-                        Tangent(angle)*(upper ? 12 : 9) + Vector3.up*(upper ? 11 : 7);
+                        stack.forward*(upper ? 12 : 9) + Vector3.up*(upper ? 11 : 7);
                     body.maxAngularVelocity = 15;
                     body.angularVelocity = new Vector3(7+i,4*side,side*(upper ? 8 : 5));
                 }
@@ -477,6 +534,9 @@ namespace BullFighting
         {
             breakTime = 0;
             trackMotion = TrackMotion.Dash;
+            trackSpeed = RunSpeed;
+            trackZoom = dashZoom;
+            foreach (var piece in gatePieces) piece.SetParent(entryField,false);
             impactPosition = entryBody.position;
             impactForward = entryBody.rotation * Vector3.forward;
             impactCamera = arenaCamera.transform.position;
@@ -487,7 +547,6 @@ namespace BullFighting
             entryBody.interpolation = RigidbodyInterpolation.None;
             motor.head.localRotation = Quaternion.identity;
             heading.enabled = false;
-            dashFocus.Reset();
             sound.Play(ArenaCue.Fence);
             sound.Play(ArenaCue.Debris);
         }
@@ -513,10 +572,10 @@ namespace BullFighting
 
         void TickEntryField(float dt)
         {
-            if (!released)
+            if (doorClosure < 1 && breakTime < 0)
             {
                 TickCage(dt);
-                return;
+                if (cageTime < 0) return;
             }
             if (breakTime < 0)
             {
@@ -543,21 +602,29 @@ namespace BullFighting
             Vector3 position = RunPosition(breakTime);
             Vector3 forward = RunPosition(breakTime+0.01f) - RunPosition(Mathf.Max(0,breakTime-0.01f));
             if (!outerTrack.gameObject.activeSelf && position.z >= entryField.position.z+GateZ)
+            {
+                courtyard.gameObject.SetActive(false);
+                dust.Clear();
                 outerTrack.gameObject.SetActive(true);
+            }
             entryBody.position = position;
             entryBody.rotation = Quaternion.LookRotation(forward);
             UpdateRearHeading();
             bool dashing = trackMotion == TrackMotion.Dash;
-            AnimateWalk(dashing ? RunSpeed : trackMotion == TrackMotion.Blocked ? 0f : CruiseSpeed);
+            dashFocus.Tick(dashing, dimmingMultiplier: 1.3f);
+            AnimateWalk(trackSpeed);
             faceEffects.Tick(false,dashing ? 1f : 0f,dt);
 
-            float blend = Mathf.SmoothStep(0,1,gateAge/1.1f);
-            var focus = Vector3.Lerp(entryField.position,position,0.72f);
-            float straight = Mathf.SmoothStep(0,1,(breakTime-ExitTime)/0.55f);
+            float blend = Mathf.SmoothStep(0,1,breakTime/JoinTime);
+            var focus = Vector3.Lerp(entryField.position,position,0.88f);
+            float straight = Mathf.SmoothStep(0,1,(breakTime-ExitTime)/(FinishTime-ExitTime));
             focus = Vector3.Lerp(focus,position+Vector3.forward*3f,straight);
             var view = arenaCamera.transform;
             view.position = Vector3.Lerp(impactCamera,focus-view.forward*30,blend);
-            arenaCamera.orthographicSize = Mathf.Lerp(impactSize,Mathf.Max(12f,10f/arenaCamera.aspect),blend);
+            trackZoom = Mathf.MoveTowards(trackZoom,dashing ? 1f : 0f,dt/Mathf.Max(0.01f,cameraTuning.dashZoomSeconds));
+            const float reduction = 0.4f;
+            float zoom = 1f - reduction * Mathf.SmoothStep(0,1,trackZoom);
+            arenaCamera.orthographicSize = Mathf.Lerp(impactSize,Mathf.Max(12f,10f/arenaCamera.aspect)*zoom,blend);
 
             for (int i = 0; i < gatePieces.Count; i++)
             {

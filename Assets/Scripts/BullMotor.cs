@@ -42,6 +42,7 @@ namespace BullFighting
         public float Speed => Velocity.magnitude;
         public bool Recoiling => recoilRemaining > 0f;
         bool launchPending;
+        internal bool InStartingCage { get; set; }
         public bool Dashing => HoldingDash || dashReleaseRemaining > 0f;
         // Trigger callbacks run after FixedUpdate consumes the last dash step.
         SphereCollider dashHitbox;
@@ -661,6 +662,12 @@ namespace BullFighting
             Vector3 right = body.rotation * Vector3.right;
             float forwardSpeed = Vector3.Dot(velocity, forward) * Mathf.Exp(-tuning.forwardFriction * dt);
             float sideSpeed = Vector3.Dot(velocity, right) * Mathf.Exp(-tuning.lateralFriction * dt);
+            // No launch impulse or automatic drive while waiting inside the starting cage.
+            if (InStartingCage)
+            {
+                launchPending = false;
+                if (!DashStep && AimDirection == Vector3.zero) return Vector3.zero;
+            }
             // Keep the same acceleration curve relative to the cap despite forward friction.
             if (controlsEnabled && focused)
             {

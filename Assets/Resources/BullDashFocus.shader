@@ -1,5 +1,6 @@
 Shader "Hidden/Bull/DashFocus"
 {
+    Properties { _Dimming ("Dimming", Range(0,1)) = 0.54 }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" }
@@ -12,6 +13,7 @@ Shader "Hidden/Bull/DashFocus"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
+            float _Dimming;
             float4 _Focus; // Bull viewport position, aspect, strength
 
             half3 SceneColor(float2 uv)
@@ -38,7 +40,7 @@ Shader "Hidden/Bull/DashFocus"
                 half3 b = SceneColor(uv + stepUV);
                 half3 blurred = (2*c + a + b + SceneColor(uv - 2*stepUV) + SceneColor(uv + 2*stepUV)) / 6;
                 blurred.rb = lerp(blurred.rb, half2(a.r, b.b), 0.38);
-                half3 color = lerp(blurred, Luminance(blurred).xxx, 0.35) * 0.46;
+                half3 color = lerp(blurred, Luminance(blurred).xxx, 0.35) * (1.0 - _Dimming);
 
                 return half4(lerp(c, color, _Focus.w), 1);
             }

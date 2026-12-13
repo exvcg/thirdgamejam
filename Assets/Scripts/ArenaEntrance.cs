@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Variant = BullFighting.MatadorEnemy.Variant;
 
 namespace BullFighting
 {
     sealed class ArenaEntrance
     {
-        const float DoorTime = 0.32f, NameTime = 0.72f, BullTime = 2.54f;
+        const float DoorTime = 0.32f, NameTime = 0.72f;
+        internal const float BullTime = 2.54f;
         const int Steps = 8;
         const float Beat = 0.42f;
         const float WalkDistance = 6.5f;
@@ -18,7 +20,7 @@ namespace BullFighting
         readonly BullCameraTuning tuning;
         readonly float originalFov;
         readonly Vector2 radii;
-        readonly MatadorModel matador, twin;
+        readonly MatadorEnemy matador, twin;
         readonly Transform bull, neck, tail;
         readonly Quaternion tailRest;
         readonly List<Transform> legs;
@@ -27,12 +29,12 @@ namespace BullFighting
         readonly EntranceBanners banners;
         readonly GameObject tunnel;
         readonly ArenaAudio sound;
-        readonly bool walkBull, giant;
+        readonly bool walkBull;
         float time;
 
         public ArenaEntrance(ArenaGates gates, Camera camera, BullCameraTuning tuning, Vector2 radii,
-            MatadorModel matador, Transform bull, Transform neck, Transform tail, List<Transform> legs,
-            BullHoofDust dust, ArenaAudio sound, bool walkBull, bool giant, MatadorModel twin = null)
+            MatadorEnemy matador, Transform bull, Transform neck, Transform tail, List<Transform> legs,
+            BullHoofDust dust, ArenaAudio sound, bool walkBull, MatadorEnemy twin = null)
         {
             this.gates = gates;
             this.camera = camera;
@@ -51,13 +53,13 @@ namespace BullFighting
             originalFov = camera.fieldOfView;
             banners = new EntranceBanners(camera);
             this.walkBull = walkBull;
-            this.giant = giant;
-            if (walkBull) tunnel = gates.OpenTunnel();
-            matador.Cape.SetActive(true);
-            twin?.Cape.SetActive(true);
-            if (walkBull) bull.localPosition = Vector3.back * WalkDistance;
+            if (walkBull)
+            {
+                tunnel = gates.OpenTunnel();
+                bull.localPosition = Vector3.back * WalkDistance;
+            }
             camera.orthographic = false;
-            RevealMatador();
+            RevealMatador(0f);
         }
 
         public bool Tick(float dt, string bossName)
@@ -85,12 +87,12 @@ namespace BullFighting
             }
             if (before < StartTime && time >= StartTime) sound.Play(ArenaCue.Cape);
 
-            if (time < BullTime) RevealMatador();
+            if (time < BullTime) RevealMatador(before);
             else if (time < WideTime) WalkOut(before);
             else FrameDuel();
 
             if (time >= NameTime && time < BullTime)
-                banners.DrawName(bossName, Mathf.InverseLerp(NameTime, BullTime, time));
+                banners.DrawName(bossName, Mathf.InverseLerp(NameTime, BullTime, time), twin);
             if (time >= StartTime && time < StartTime + StartDuration)
                 banners.DrawStart((time - StartTime) / StartDuration);
             if (before < StartTime + StartDuration && time >= StartTime + StartDuration)
@@ -101,39 +103,78 @@ namespace BullFighting
         static float Ease(float from, float to, float value)
             => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(from, to, value));
 
-        void RevealMatador()
+        void RevealMatador(float before)
         {
             float swing = Ease(DoorTime, DoorTime + 0.3f, time);
             gates.Swing(108f * swing - 14f * Ease(0.62f, 0.81f, time));
+            matador.PoseEntrance(before, time, sound, dust);
+            if (twin) twin.PoseEntrance(before, time, sound, dust);
 
-            float leap = Mathf.InverseLerp(0.45f, 1.02f, time);
-            float arc = 4f * leap * (1f - leap);
-            float land = Mathf.InverseLerp(1.02f, 1.21f, time);
-            float flourish = Ease(0.72f, 1.22f, time) * (0.94f + 0.06f * Mathf.Sin(time * 7f));
-            var position = new Vector3(0f, 0.83f * arc - 0.09f * Mathf.Sin(land * Mathf.PI), 3.4f * (1f - leap));
-            float scale = matador.Root.parent.localScale.y;
-            if (giant) position.z /= scale;
-            matador.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, -24f * arc, 8f * arc));
-            matador.Pose(arc, flourish);
-            if (twin != null)
+            // Frame the full trick to the left of the diagonal name sash. Heights are
+            // measured at the landing mark, so the lens can also follow custom giant sizes.
+            float reveal = Ease(0.33f, 1.02f, time);
+            float push = Ease(1.05f, BullTime, time);
+            float scale = matador.transform.localScale.y;
+            float height = (3.1f - 0.2f * push) * scale;
+            float focus = scale;
+            float pitch = 10f;
+            float shake = 0f;
+            switch (matador.Kind)
             {
-                twin.Root.SetLocalPositionAndRotation(position, Quaternion.Euler(-13f * arc, 24f * arc, -8f * arc));
-                twin.Pose(arc, flourish);
+                case Variant.Basic when twin:
+                    height = 4.45f - 0.23f * push;
+                    focus = 1.12f;
+                    pitch = 14f;
+                    break;
+                case Variant.Ninja:
+                    height = 3.65f - 0.48f * Ease(1.65f, 2.45f, time);
+                    focus = 1.26f + 0.32f * Mathf.Sin(Mathf.PI * Mathf.InverseLerp(1.2f, 1.85f, time));
+                    break;
+                case Variant.Shotgun:
+                    pitch = 14f + 5f * push;
+                    shake = Impact(MatadorEnemy.HunterFlash, 0.16f) * 0.07f;
+                    break;
+                case Variant.Witch:
+                    height = 4.1f;
+                    focus = 1.2f;
+                    pitch = 9f + 6f * push;
+                    break;
+                case Variant.Troupe:
+                    height = 4.8f - 0.5f * push;
+                    focus = 1.42f + 0.46f * Ease(0.85f, 1.4f, time);
+                    pitch = 4f;
+                    break;
+                case Variant.Giant:
+                    // The captain starts on the roof, above the normal door shot.
+                    reveal = 1f;
+                    float drop = 1f - Ease(0.79f, 1.26f, time);
+                    height += 1.9f * drop;
+                    focus += 3.05f * drop;
+                    pitch = -6f + 14f * push;
+                    shake = Impact(MatadorEnemy.GiantLanding, 0.34f) * 0.22f;
+                    break;
+                case Variant.Large:
+                    float vault = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(1.22f, 2.04f, time));
+                    height += 0.5f * vault;
+                    focus += 1.08f * vault;
+                    break;
             }
 
-            float push = Ease(0f, BullTime, time);
-            float frame = Ease(0.4f, 1.35f, time);
-            float halfAngle = Mathf.Lerp(39f, 34f, push) * 0.5f * Mathf.Deg2Rad;
-            camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(Mathf.Tan(halfAngle) * Mathf.Max(1f, 1.72f / camera.aspect));
-            var eye = new Vector3(-0.6f * frame, 2.05f - 0.42f * push, radii.y - 8f + 0.8f * push);
-            var target = new Vector3(0.54f * frame, 1.38f - 0.38f * frame + 0.32f * arc, radii.y - 2.5f * frame);
-            if (giant)
-            {
-                target.y *= scale;
-                eye.y *= scale;
-                eye.z -= 4f * (scale - 1f);
-            }
+            float slope = Mathf.Tan(18f * Mathf.Deg2Rad);
+            camera.fieldOfView = 2f * Mathf.Rad2Deg * Mathf.Atan(slope * Mathf.Max(1f, 1.68f / camera.aspect));
+            var gate = new Vector3(0f, 1.38f, radii.y);
+            var mark = new Vector3(height * 0.17f, focus + shake, radii.y - 2.5f);
+            var target = Vector3.Lerp(gate, mark, reveal);
+            var view = Quaternion.Euler(pitch, 6f, 0f);
+            var eye = Vector3.Lerp(gate + new Vector3(0f, 0.67f, -8f),
+                mark - view * Vector3.forward * (height / (2f * slope)), reveal);
             camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
+        }
+
+        float Impact(float at, float duration)
+        {
+            float t = Mathf.InverseLerp(at, at + duration, time);
+            return -Mathf.Sin(t * Mathf.PI * 4f) * (1f - t) * (1f - t);
         }
 
         void WalkOut(float before)
@@ -189,12 +230,8 @@ namespace BullFighting
 
         void RestMatadors()
         {
-            matador.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            matador.Pose(0f, 0f);
-            if (twin == null) return;
-            twin.Cape.SetActive(false);
-            twin.Root.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            twin.Pose(0f, 0f);
+            matador.EndEntrance();
+            if (twin) twin.EndEntrance();
         }
 
         void RestBull()
@@ -215,9 +252,8 @@ namespace BullFighting
                 camera.orthographic = true;
                 camera.fieldOfView = originalFov;
             }
-            if (!bull || !matador.Root) return;
+            if (!bull || !matador) return;
             gates.Close();
-            matador.Cape.SetActive(false);
             RestMatadors();
             RestBull();
             dust.Clear();

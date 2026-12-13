@@ -262,11 +262,45 @@ namespace BullFighting
 
         public void Pose(float leap, float flourish)
         {
-            legs[0].localRotation = Quaternion.Euler(-48f * leap, -14f, -12f);
-            legs[1].localRotation = Quaternion.Euler(37f * leap, 12f, 10f);
+            Stride(leap);
             arms[0].localRotation = Quaternion.Euler(0f, 0f, -99f + 29f * leap - 23f * flourish);
             PoseRightArm(Quaternion.Euler(0f, 43f, 25f + 71f * leap + 12f * flourish));
             DrapeCape(leap, flourish);
+        }
+
+        void Stride(float leap)
+        {
+            legs[0].localRotation = Quaternion.Euler(-48f * leap, -14f, -12f);
+            legs[1].localRotation = Quaternion.Euler(37f * leap, 12f, 10f);
+        }
+
+        internal Vector3 EntrancePose(float stride, float left, float right)
+        {
+            Stride(stride);
+            arms[0].localRotation = Quaternion.Euler(0f, 0f, -left);
+            PoseRightArm(Quaternion.Euler(0f, 0f, right));
+            return hands[0].position;
+        }
+
+        internal void UnfurlCape(bool right, float open, float phase)
+        {
+            Cape.SetActive(open > 0f);
+            if (open <= 0f) return;
+            DrapeCape(0f, open, true, phase);
+            if (!right) Cape.transform.position = hands[0].position;
+            Cape.transform.localScale = new Vector3(right ? open : -open, open, open);
+        }
+
+        internal void Brace(float strength)
+        {
+            // Rehearse the giant's horn catch with a wide stance and both fists out.
+            for (int i = 0; i < arms.Length; i++)
+            {
+                int side = i * 2 - 1;
+                legs[i].localRotation *= Quaternion.Euler(0f, 0f, side * 20f * strength);
+                arms[i].localRotation = Quaternion.Slerp(arms[i].localRotation,
+                    Quaternion.Euler(88f, -side * 14f, 0f), strength);
+            }
         }
 
         void PoseRightArm(Quaternion rotation)

@@ -87,6 +87,11 @@ namespace BullFighting
             stars.gameObject.SetActive(true);
             stars.localPosition = Vector3.up * (1.18f + .08f * Mathf.Sin(remaining * 8f));
             stars.localRotation = Quaternion.Euler(0, 230f * remaining, 0);
+            Sway(remaining);
+        }
+
+        internal void Sway(float remaining)
+        {
             model.localRotation = Quaternion.Euler(-22f, 0, 8f * Mathf.Sin(remaining * 6f));
         }
 
@@ -100,6 +105,11 @@ namespace BullFighting
         public void EndPattern()
         {
             Recover();
+            HideStar();
+        }
+
+        internal void HideStar()
+        {
             if (projectile) projectile.gameObject.SetActive(false);
         }
 
@@ -109,7 +119,7 @@ namespace BullFighting
             embedded.Clear();
         }
 
-        public void Throw(Vector3 origin, Vector3 target)
+        internal void ShowStar(Vector3 position, Quaternion rotation)
         {
             if (!projectile)
             {
@@ -122,11 +132,16 @@ namespace BullFighting
                 }
                 Part(projectile, "Hub", red, Vector3.zero, new(.28f, .065f, .28f), PrimitiveType.Cylinder);
             }
+            projectile.SetPositionAndRotation(position, rotation);
+            projectile.gameObject.SetActive(true);
+        }
+
+        public void Throw(Vector3 origin, Vector3 target)
+        {
             origin.y = target.y;
             heading = (target - origin).normalized;
             if (heading == Vector3.zero) heading = Vector3.forward;
-            projectile.position = origin;
-            projectile.gameObject.SetActive(true);
+            ShowStar(origin, Quaternion.identity);
         }
 
         public void Travel(BullMotor bull, MatadorTuning settings, Vector2 radii)

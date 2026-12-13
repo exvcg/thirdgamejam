@@ -74,14 +74,18 @@ namespace BullFighting
                 "Noto Sans KR", "NanumGothic", "Arial"
             }, size);
 
-        public void DrawName(string bossName, float progress)
+        public void DrawName(string bossName, float progress, bool twins)
         {
             string name = string.IsNullOrWhiteSpace(bossName) ? "엘 노바토" : bossName;
             float width = canvas.worldCamera.pixelWidth;
             float height = canvas.worldCamera.pixelHeight;
-            float length = Mathf.Min(height * 1.08f, width * 0.71f);
-            var center = new Vector2(Mathf.Min(width * 0.23f, width * 0.5f - length * 0.44f), -height * 0.03f);
-            Draw(name, nameFont, center, length, length * 0.2f, 45f, progress);
+            // Steepen the sash on narrow screens to keep the right twin and the hoop visible.
+            float angle = Mathf.Lerp(76f, twins ? 64f : 51f, Mathf.InverseLerp(1f, 1.78f, width / height));
+            float length = Mathf.Min(height * 0.98f, width * 0.8f);
+            float radians = angle * Mathf.Deg2Rad;
+            float halfSpan = length * (0.5f * Mathf.Cos(radians) + 0.1f * Mathf.Sin(radians));
+            var center = new Vector2(Mathf.Min(width * 0.32f, width * 0.48f - halfSpan), 0f);
+            Draw(name, nameFont, center, length, length * 0.2f, angle, progress);
         }
 
         public void DrawVictory(string title, float progress)

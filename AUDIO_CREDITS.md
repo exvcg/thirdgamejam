@@ -30,7 +30,7 @@ Project 창에서 해당 `.asset`을 선택합니다. 예를 들어 `Hoof.asset`
 
 | 장면 | SoundClip |
 | --- | --- |
-| 철문, 투우사와 황소 입장, START 천 | GateOpen, Cheer, Snort, Hoof, Cape |
+| 철문, 투우사와 황소 입장, START 천 | GateOpen, Cheer, Snort, Hoof, Cape, Dash, Fence, DashBoom, Fall |
 | 주행, 대시, 착지 | Hoof, Dash, Fall |
 | 대시 명중 | Hit, DashBoom, Cheer |
 | 회피와 관중 반응 | Cape, Cheer |

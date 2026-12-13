@@ -582,6 +582,13 @@ namespace BullFighting
                 }
                 return;
             }
+#if UNITY_EDITOR
+            if (keyboard != null && keyboard.f8Key.wasPressedThisFrame && !DummyActive)
+            {
+                if (matador && matador.isActiveAndEnabled) matador.DebugKill();
+                if (Twins && twin.isActiveAndEnabled) twin.DebugKill();
+            }
+#endif
             if (Stage && Defeated(matador) && (!Twins || Defeated(twin)) && !motor.Celebrating)
             {
                 int next = sequence.FindStage(stageIndex + 1);
@@ -601,12 +608,10 @@ namespace BullFighting
                 StartOpeningSteps();
                 return;
             }
-            matador.PrepareEntrance();
             if (Twins) twin.enabled = false;
             motor.enabled = matador.enabled = false;
             entrance = new ArenaEntrance(activeArena.gates, arenaCamera, cameraTuning, activeArena.gates.Radii,
-                matadorModel, bullVisual, motor.head, tail, legs, dust, sound, opening,
-                matador.Kind == MatadorEnemy.Variant.Giant, Twins ? twinModel : null);
+                matador, bullVisual, motor.head, tail, legs, dust, sound, opening, Twins ? twin : null);
         }
 
         void RestBullModel()

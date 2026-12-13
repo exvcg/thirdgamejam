@@ -98,6 +98,14 @@ namespace BullFighting
             streaks = new MatadorDashStreaks(transform);
         }
 
+#if UNITY_EDITOR
+        internal void DebugKill()
+        {
+            Health = 0;
+            Despawn();
+        }
+#endif
+
         internal void Despawn()
         {
             if (IsGiant) ResetGiant();
@@ -149,12 +157,6 @@ namespace BullFighting
             body.position = position;
             body.rotation = atGate ? Quaternion.identity : Facing(position);
             BeginFight();
-        }
-
-        internal void PrepareEntrance()
-        {
-            // The gate animation poses the lead performer, not the stacked group.
-            if (IsTroupe) troupe.Reset();
         }
 
         internal void BeginFight()

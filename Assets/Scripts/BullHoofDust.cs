@@ -256,6 +256,25 @@ namespace BullFighting
             ScatterSand(point, forward, Vector3.Cross(Vector3.up, forward), true);
         }
 
+        public void Sparks(Vector3 point)
+        {
+            // Use the existing world-space particles so skipping the entrance clears the flash too.
+            for (int i = 0; i < 18; i++)
+            {
+                float angle = i * 2.4f;
+                var radial = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), -0.6f);
+                grains.Emit(new ParticleSystem.EmitParams
+                {
+                    position = point,
+                    velocity = radial * (2f + i % 5),
+                    startSize = i < 5 ? 0.18f : 0.055f,
+                    startLifetime = i < 5 ? 0.09f : 0.19f,
+                    rotation = angle * Mathf.Rad2Deg,
+                    startColor = i < 5 ? new Color(1f, 0.96f, 0.68f) : new Color(1f, 0.55f, 0.08f)
+                }, 1);
+            }
+        }
+
         void ScatterSand(Vector3 point, Vector3 forward, Vector3 right, bool launch)
         {
             float Sample() => (float)scatterRandom.NextDouble();

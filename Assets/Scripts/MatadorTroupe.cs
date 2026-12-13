@@ -8,7 +8,8 @@ namespace BullFighting
         sealed class Member
         {
             public Transform visual;
-            public Vector3 start, landing;
+            public Vector3 start, landing, stacked;
+            public int row;
             public MatadorFlight knockout;
             public bool alive;
             public float gatherSpeed;
@@ -28,7 +29,7 @@ namespace BullFighting
         readonly Vector2 radii;
         readonly Transform root;
         Material hoopColor;
-        MatadorHoop winding;
+        MatadorHoop winding, entranceHoop;
         float scatteredAt, nextSpin, releaseAt;
         bool landed;
         public bool Scattered { get; private set; }
@@ -79,6 +80,7 @@ namespace BullFighting
         public void Reset()
         {
             CancelSpin();
+            entranceHoop = null;
             foreach (var hoop in hoops) hoop.Hide();
             foreach (var member in members)
             {
@@ -96,18 +98,57 @@ namespace BullFighting
             foreach (var member in members)
             {
                 if (!member.alive) continue;
-                int row = slot < 1 ? 0 : slot < 3 ? 1 : 2;
+                int row = member.row = slot < 1 ? 0 : slot < 3 ? 1 : 2;
                 int first = row * (row + 1) / 2;
                 int width = Mathf.Min(row + 1, Count - first);
                 var visual = member.visual;
                 visual.SetParent(root, false);
                 visual.localScale = Vector3.one * 0.81f;
-                visual.localPosition = new Vector3((slot - first - (width - 1) * 0.5f) * 0.93f, row * 1.04f - 0.16f, 0f);
+                member.stacked = new Vector3((slot - first - (width - 1) * 0.5f) * 0.93f, row * 1.04f - 0.16f, 0f);
+                visual.localPosition = member.stacked;
                 visual.localRotation = Quaternion.identity;
                 slot++;
             }
             Scattered = false;
             nextSpin = spinAt;
+        }
+
+        internal static float EntranceLanding(int row) => 0.90f + row * 0.36f;
+
+        public void PoseEntrance(float time)
+        {
+            // The base hops out, the pair pirouettes, then the top three somersault into place.
+            foreach (var member in members)
+            {
+                int row = member.row;
+                float start = 0.48f + row * 0.24f;
+                float land = EntranceLanding(row);
+                float t = Mathf.InverseLerp(start, land, time);
+                float arc = 4f * t * (1f - t);
+                float settle = Mathf.Sin(Mathf.PI * Mathf.InverseLerp(land, land + 0.14f, time));
+                var p = member.stacked;
+                // Stay narrow until clear of the doorway, then fan out over the lower row.
+                p.z = (row == 0 ? 3.4f : 4.5f * (1f - t)) * (1f - t) * (1f - t);
+                p.x *= Mathf.SmoothStep(0.55f, 1f, Mathf.InverseLerp(0.25f, 0.65f, t)) + 0.14f * arc;
+                p.y = Mathf.Lerp(members[0].stacked.y, p.y, t) + (0.52f + 0.27f * row) * arc - 0.08f * settle;
+                float turn = Mathf.SmoothStep(0f, 360f, Mathf.InverseLerp(0.25f, 0.98f, t));
+                var rotation = Quaternion.Euler(row == 2 ? -turn : -12f * arc,
+                    row == 1 ? Mathf.Sign(p.x) * turn : 0f, -14f * p.x * arc);
+                member.visual.SetLocalPositionAndRotation(p, rotation);
+            }
+
+            if (time < 1.58f) return;
+            entranceHoop ??= AcquireHoop();
+            float lift = Mathf.SmoothStep(-2.1f, 0f, (time - 1.58f) / 0.5f);
+            entranceHoop.Wind(root.position + Vector3.up * lift, ArenaEntrance.BullTime - time);
+        }
+
+        public void EndEntrance()
+        {
+            entranceHoop?.Hide();
+            entranceHoop = null;
+            foreach (var member in members)
+                member.visual.SetLocalPositionAndRotation(member.stacked, Quaternion.identity);
         }
 
         public Vector3 Scatter(Vector3 wall)
@@ -199,7 +240,22 @@ namespace BullFighting
         public void TickHoops()
         {
             foreach (var hoop in hoops)
-                if (hoop.Active && hoop != winding) hoop.Travel(bull);
+                if (hoop.Active && hoop != winding && hoop != entranceHoop) hoop.Travel(bull);
+        }
+
+        MatadorHoop AcquireHoop()
+        {
+            var hoop = hoops.Find(h => !h.Active);
+            if (hoop != null) return hoop;
+            if (!hoopColor)
+            {
+                hoopColor = arena.Material("Sky blue hoop", new Color32(88, 205, 255, 255));
+                hoopColor.EnableKeyword("_EMISSION");
+                hoopColor.SetColor("_EmissionColor", hoopColor.color.linear * 0.65f);
+            }
+            hoop = new MatadorHoop(arena.transform, radii, hoopColor);
+            hoops.Add(hoop);
+            return hoop;
         }
 
         public bool Spin(Vector3 position)
@@ -207,18 +263,7 @@ namespace BullFighting
             if (!Spinning)
             {
                 if (Time.fixedTime < nextSpin) return false;
-                winding = hoops.Find(h => !h.Active);
-                if (winding == null)
-                {
-                    if (!hoopColor)
-                    {
-                        hoopColor = arena.Material("Sky blue hoop", new Color32(88, 205, 255, 255));
-                        hoopColor.EnableKeyword("_EMISSION");
-                        hoopColor.SetColor("_EmissionColor", hoopColor.color.linear * 0.65f);
-                    }
-                    winding = new MatadorHoop(arena.transform, radii, hoopColor);
-                    hoops.Add(winding);
-                }
+                winding = AcquireHoop();
                 releaseAt = Time.fixedTime + 1f;
                 nextSpin = Time.fixedTime + SpinInterval;
             }

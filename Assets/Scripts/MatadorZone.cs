@@ -5,6 +5,7 @@ namespace BullFighting
 {
     sealed class MatadorZone
     {
+        internal const float EntranceRelease = 1.28f, EntranceImpact = 1.84f;
         readonly BullMotor bull;
         readonly Transform arena, orb;
         readonly LineRenderer boundary, pulse;
@@ -95,6 +96,34 @@ namespace BullFighting
             }
         }
 
+        internal void PoseEntrance(float before, float time, Vector3 hand, Vector3 landing)
+        {
+            const float conjure = 0.9f;
+            if (time < conjure || before >= EntranceImpact) return;
+            landing.y = arena.position.y + 0.035f;
+            if (time >= EntranceImpact)
+            {
+                orb.gameObject.SetActive(false);
+                EmitSmoke(landing, 1f);
+                return;
+            }
+
+            // Follow the hand until release. Only a combat throw creates targeting rings.
+            if (before < EntranceRelease) origin = hand + Vector3.up * 0.28f;
+            float size = Mathf.SmoothStep(0f, 0.46f, Mathf.InverseLerp(conjure, EntranceRelease, time));
+            float t = Mathf.InverseLerp(EntranceRelease, EntranceImpact, time);
+            orb.localScale = Vector3.one * size;
+            orb.position = Vector3.Lerp(origin, landing, t) + Vector3.up * (5f * t * (1f - t));
+            orb.gameObject.SetActive(true);
+        }
+
+        internal void EndEntrance()
+        {
+            orb.localScale = Vector3.one * 0.6f;
+            orb.gameObject.SetActive(false);
+            smoke.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
         internal void Throw(Vector3 start, Vector2 radii, MatadorTuning settings)
         {
             origin = start;
@@ -111,6 +140,7 @@ namespace BullFighting
             orb.gameObject.SetActive(true);
             boundary.transform.position = target;
             pulse.transform.position = target + Vector3.up * 0.01f;
+            pulse.transform.localScale = Vector3.one;
             boundary.sharedMaterial = pulse.sharedMaterial = warningColor;
             boundary.widthMultiplier = 0.075f;
             pulse.widthMultiplier = 0.05f;
@@ -118,6 +148,17 @@ namespace BullFighting
             SetRadius(pulse, radius);
             boundary.gameObject.SetActive(true);
             pulse.gameObject.SetActive(true);
+        }
+
+        void EmitSmoke(Vector3 point, float size)
+        {
+            smoke.transform.position = point + Vector3.up * 0.15f;
+            var shape = smoke.shape;
+            shape.radius = size * 0.83f;
+            var main = smoke.main;
+            main.startSize = new ParticleSystem.MinMaxCurve(size * 0.42f, size * 0.78f);
+            smoke.Play();
+            smoke.Emit(55);
         }
 
         internal void Tick()
@@ -143,14 +184,7 @@ namespace BullFighting
                 orb.gameObject.SetActive(false);
                 pulse.gameObject.SetActive(false);
                 boundary.sharedMaterial = activeColor;
-                boundary.widthMultiplier = 0.075f;
-                smoke.transform.position = target + Vector3.up * 0.15f;
-                var shape = smoke.shape;
-                shape.radius = radius * 0.83f;
-                var main = smoke.main;
-                main.startSize = new ParticleSystem.MinMaxCurve(radius * 0.42f, radius * 0.78f);
-                smoke.Play();
-                smoke.Emit(55);
+                EmitSmoke(target, radius);
             }
             Vector3 offset = bull.Position - target;
             offset.y = 0f;

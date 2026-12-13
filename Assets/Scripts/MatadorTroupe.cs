@@ -16,7 +16,7 @@ namespace BullFighting
 
         const int Size = 6;
         const float SpinInterval = 5f;
-        const float BaseGatherSpeed = 1.35f;
+        const float BaseGatherSpeed = 0.9f;
         readonly Member[] members = new Member[Size];
         readonly List<MatadorHoop> hoops = new();
         readonly BullArenaPrototype arena;
@@ -167,7 +167,7 @@ namespace BullFighting
                     continue;
                 }
                 Vector3 position = landed ? visual.position : member.landing;
-                if (!bull.Celebrating && Count > 1)
+                if (Count > 1)
                     position = Vector3.MoveTowards(position, meeting, member.gatherSpeed * Time.fixedDeltaTime);
                 visual.SetPositionAndRotation(position, MatadorModel.FacingBull(position, bull.Position, visual.rotation));
                 if ((position - meeting).sqrMagnitude > 0.01f) together = false;
